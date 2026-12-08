@@ -151,14 +151,24 @@ function AvisoFrescor({ frescor }) {
   return (
     <div className="banner banner-aviso">
       O investimento do Meta vai até <b>{labelData(meta)}</b> (Google {labelData(google) || '—'}) e os leads vão até
-      {' '}<b>{labelData(rastreamento)}</b>. As tabelas de anúncio são de carga manual — depois de {labelData(meta)}
-      {' '}o custo por lead cai a zero porque falta o investimento, não porque ele acabou.
+      {' '}<b>{labelData(rastreamento)}</b>. Depois de {labelData(meta)} o custo por lead cai porque falta o
+      {' '}investimento, não porque ele acabou.
     </div>
   );
 }
 
 /** Valor que não existe (custo de origem orgânica) é "—", não zero. */
 const ouTraco = (f) => (v) => (v === null || v === undefined ? '—' : f(v));
+
+/**
+ * A carga de anúncio parou? As duas reenviam os últimos 7 dias e o dia de hoje
+ * fica de fora, então dado de mais de 3 dias atrás é carga parada, não atraso.
+ */
+const parada = (ultimoDia) => {
+  if (!ultimoDia) return false;
+  const limite = new Date(Date.now() - 3 * 864e5).toISOString().slice(0, 10);
+  return String(ultimoDia).slice(0, 10) < limite;
+};
 
 const COLUNAS_ORIGEM = [
   { key: 'key', titulo: 'ORIGEM', align: 'left' },
@@ -343,9 +353,12 @@ function PaginaPlataforma({ filtros, plataforma }) {
       <SlicerBarCampanhas campos={['familia', 'cidade']} />
 
       {data?.frescor && (
-        <div className="banner banner-aviso">
-          Esta tabela é de <b>carga manual</b>, não de esteira: o último dia com dado é
-          {' '}<b>{labelData(data.frescor)}</b>. Nada depois disso aparece aqui.
+        <div className={`banner${parada(data.frescor) ? ' banner-aviso' : ''}`}>
+          Investimento carregado até <b>{labelData(data.frescor)}</b>. A carga é automática
+          {' '}({ehGoogle ? 'script diário no Google Ads → n8n' : 'Marketing API, a cada 3 h'})
+          {parada(data.frescor)
+            ? <> e <b>parou</b>: nada depois dessa data aparece aqui até ela voltar.{ehGoogle ? ' Confira o script no Google Ads (Ferramentas › Ações em massa › Scripts).' : ''}</>
+            : '.'}
         </div>
       )}
 
@@ -365,9 +378,10 @@ function PaginaPlataforma({ filtros, plataforma }) {
             : 'Leads que o rastreamento de posts do Matrix registrou como clique em anúncio do Meta.'}
         />
         <Kpi
-          value={brl(data?.kpis?.custoPorLead || 0)}
+          value={ouTraco(brl)(data?.kpis?.custoPorLead)}
           label="CUSTO / LEAD"
           small
+          desc={data?.kpis?.custoPorLead == null && data?.kpis?.leads ? 'sem investimento carregado nos dias dos leads' : undefined}
           title="Gasto da plataforma só nos dias que a fonte de lead dela cobre, dividido pelos leads dela."
         />
       </div>

@@ -269,6 +269,8 @@ export function painelCampanhasPlataforma(plataforma, flt) {
   const leads = atendimentosFiltrados(daPlataforma);
   const investimento = soma(anuncios, (a) => a.investimento);
   const vendas = leads.filter((a) => a.venda).length;
+  // sem gasto carregado nos dias dos leads, o custo é desconhecido — não zero
+  const coberto = gastoCoberto(anuncios, plataforma);
 
   const porCampanha = new Map();
   for (const a of anuncios) {
@@ -311,8 +313,8 @@ export function painelCampanhasPlataforma(plataforma, flt) {
       campanhas: porCampanha.size,
       leads: leads.length,
       vendas,
-      custoPorLead: div(gastoCoberto(anuncios, plataforma), leads.length),
-      custoPorVenda: div(gastoCoberto(anuncios, plataforma), vendas),
+      custoPorLead: coberto && leads.length ? coberto / leads.length : null,
+      custoPorVenda: coberto && vendas ? coberto / vendas : null,
     },
     serie: mesclarSeries(
       porMes(anuncios, (a) => a.dia, {

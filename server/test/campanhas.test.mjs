@@ -214,6 +214,7 @@ test('sem etiqueta do Google, a página do Google fica sem lead: o rastreamento 
   const g = painelCampanhasPlataforma('google', parseFiltrosCampanhas({}));
   assert.equal(g.kpis.investimento, 1000);
   assert.equal(g.kpis.leads, 0);
+  assert.equal(g.kpis.custoPorLead, null, 'sem lead não há custo por lead — nem R$ 0');
   const m = painelCampanhasPlataforma('meta', parseFiltrosCampanhas({}));
   assert.equal(m.kpis.leads, 4);
 });
