@@ -257,6 +257,10 @@ test('a etiqueta diz a porta de entrada, do jeito que o Matrix grava', () => {
   assert.equal(o('MARKETING_LANGINGPAGE_GOOGLEADS').plataforma, 'google', 'o "LANGINGPAGE" do documento também vale');
   assert.equal(o('MARKETING_SITE_ORGANICO_PLANOS,MARKETING_LANDINGPAGE_GOOGLEADS_TOP').plataforma, 'google',
     'com duas portas, o anúncio pago explica o lead');
+  assert.equal(o('"MARKETING_LANDINGPAGE_GOOGLEADS || MARKETING_LANDINGPAGE_GOOGLEADS_TOP || ISA_VENDAS_RECEPTIVAS"').titulo,
+    'Landing page Google · Plano Top', 'o robô grava a genérica e a do plano, como no site (08/12/2026)');
+  assert.equal(o('"marketing_campanha_google_ads || ISA_VENDAS_RECEPTIVAS"'), null,
+    'a etiqueta de teste de 25/05/2026 esticaria a cobertura do Google até maio');
   assert.equal(o('ISA_SUPORTE_TÉCNICO'), null);
   assert.equal(o(null), null);
 });
@@ -313,6 +317,18 @@ test('o lead do site não barateia o anúncio: o custo por lead do Meta divide s
   assert.equal(porO.site.custoPorLead, null);
   assert.equal(porO.melhor_plano.custoPorLead, null);
   assert.equal(g.porOrigem.reduce((t, r) => t + r.leads, 0), g.kpis.leads);
+});
+
+test('plataforma paga sem gasto carregado nos dias dos leads mostra custo vazio, e não R$ 0', () => {
+  comEtiquetas();
+  // a carga do Google parou antes do lead chegar: gasto só em agosto, lead em setembro
+  setFonteCampanhas('google', [diaGoogle('RP - Felicidade Ilimitada - Canoas', '2026-08-01', '1.000,00')]);
+  construirCampanhas();
+  const g = painelCampanhasVisaoGeral(parseFiltrosCampanhas({}));
+  const google = g.porOrigem.find((r) => r.plataforma === 'google');
+  assert.equal(google.leads, 1);
+  assert.equal(google.investimento, 1000, 'o investimento do período continua no cartão');
+  assert.equal(google.custoPorLead, null);
 });
 
 test('a página do Google recebe o lead da landing page, e o filtro de origem recorta o lead', () => {

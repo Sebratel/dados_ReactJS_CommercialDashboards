@@ -256,12 +256,21 @@ const NOME_DO_PLANO = { TOP: 'Plano Top', PREMIUM: 'Plano Premium', EXCLUSIVE: '
  * Google vem antes das outras: se uma conversa tiver duas portas, a do anúncio
  * pago é a que explica o lead. O prefixo nunca foi estável (o documento das
  * etiquetas escreve "LANGINGPAGE"), então só `GOOGLE` decide.
+ *
+ * `MARKETING_CAMPANHA_GOOGLE_ADS` fica de fora: foi criada e usada uma única vez,
+ * em 25/05/2026 (teste). Contada, ela esticava a cobertura do Google até maio, e
+ * o custo por lead dividia seis meses de gasto por dois leads. A etiqueta de
+ * verdade, a da landing page, nasceu em 08/12/2026.
  */
+const GOOGLE_DE_TESTE = 'MARKETING_CAMPANHA_GOOGLE_ADS';
+
 export function origemDaEtiqueta(tags) {
   const lista = sem(tags).replace(/"/g, '').split(/\s*\|\|\s*|\s*,\s*/).map((t) => t.trim()).filter(Boolean);
   const plano = (t) => NOME_DO_PLANO[t.match(/_(TOP|PREMIUM|EXCLUSIVE)$/)?.[1]] || null;
 
-  const google = lista.find((t) => t.includes('GOOGLE'));
+  // como no site, o robô grava a genérica e a do plano (`..._GOOGLEADS` e `..._GOOGLEADS_TOP`)
+  const googles = lista.filter((t) => t.includes('GOOGLE') && t !== GOOGLE_DE_TESTE);
+  const google = googles.find(plano) || googles[0];
   if (google) {
     const lp = /LAND|LANG/.test(google);
     const base = lp ? 'Landing page Google' : 'Google Ads';

@@ -170,7 +170,9 @@ const ORIGENS = ['meta', 'google', 'site', 'melhor_plano'];
  *
  * Investimento e custo só existem para as plataformas de anúncio; o site é
  * orgânico e o Melhor Plano não tem custo em tabela nossa — ali o custo fica
- * vazio, e não zero, que pareceria lead de graça.
+ * vazio, e não zero, que pareceria lead de graça. Pelo mesmo motivo fica vazio
+ * o custo de plataforma paga sem gasto carregado nos dias dos leads (a carga do
+ * Google parou em 17/10/2026 e o primeiro lead dele é de dezembro).
  */
 function porOrigem(leads, anuncios) {
   return ORIGENS.map((o) => {
@@ -186,7 +188,7 @@ function porOrigem(leads, anuncios) {
       vendas,
       conversao: div(vendas, dela.length),
       investimento,
-      custoPorLead: investe && dela.length ? coberto / dela.length : null,
+      custoPorLead: investe && dela.length && coberto ? coberto / dela.length : null,
     };
   }).filter((r) => r.leads || r.investimento);
 }
