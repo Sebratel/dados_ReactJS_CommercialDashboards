@@ -108,10 +108,16 @@ function familiaDe(texto) {
   return null;
 }
 
+/**
+ * Onde o investimento roda (Google, Meta) e por onde o lead entra. As duas
+ * últimas portas não têm investimento nesta tela: o site é orgânico, e o custo
+ * do Melhor Plano não está em nenhuma tabela nossa.
+ */
 export const PLATAFORMAS = {
   google: 'Google Ads',
   meta: 'Meta Ads',
-  site: 'Site',
+  site: 'Site (orgânico)',
+  melhor_plano: 'Melhor Plano',
   organico: 'Orgânico',
   '?': 'Não identificada',
 };

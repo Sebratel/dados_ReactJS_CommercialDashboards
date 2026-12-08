@@ -12,14 +12,18 @@ import {
 } from '../exportar';
 
 /**
- * CAMPANHAS DE MARKETING — investimento em Google e Meta contra os leads que o
- * anúncio trouxe.
+ * CAMPANHAS DE MARKETING — investimento em Google e Meta contra os leads de cada
+ * origem.
  *
- * O LEAD vem do "Relatório analítico de rastreamento de posts" do Matrix, que
- * registra o clique no anúncio do Meta (Click-to-WhatsApp) — inclusive de quem
- * mandou só "Oi" ou falou só com o robô. Até out/2026 a tela contava o
- * atendimento com tag de marketing, que cobria 36% desses leads. O relatório não
- * sai por API, então é importado aqui como CSV.
+ * O LEAD tem duas fontes:
+ *  - META: o "Relatório analítico de rastreamento de posts" do Matrix, que
+ *    registra o clique no anúncio (Click-to-WhatsApp) — inclusive de quem mandou
+ *    só "Oi" ou falou só com o robô. Não sai por API: é importado aqui como CSV.
+ *    A etiqueta de marketing do Meta cobre só 1 em cada 10 desses leads.
+ *  - GOOGLE, SITE e MELHOR PLANO: a etiqueta de origem que o robô do Matrix grava
+ *    quando a conversa começa por um botão (landing page do Google, botões de
+ *    plano do site, comparador Melhor Plano). Chega sozinha, com o resto do Matrix.
+ * Um protocolo é um lead só; se duas fontes o reclamam, ver unirOrigens no servidor.
  */
 const SUBPAGINAS = [
   { id: 'geral', label: 'Visão geral' },
@@ -82,17 +86,19 @@ function Importacao({ frescor }) {
         <div className="texto">
           {ultima ? (
             <>
-              Leads do <b>rastreamento de posts do Matrix</b>, de <b>{labelData(frescor.rastreamentoDe)}</b> a
+              Leads do <b>Meta</b> pelo rastreamento de posts do Matrix, de <b>{labelData(frescor.rastreamentoDe)}</b> a
               {' '}<b>{labelData(frescor.rastreamento)}</b>. Última importação em {dataHoraBR(ultima.importado_em)}
               {ultima.importado_por ? <> por {ultima.importado_por}</> : null}. O relatório não sai por API:
-              {' '}depois do último dia importado, a tela não tem lead.
+              {' '}depois do último dia importado, não há lead do Meta.
             </>
           ) : (
             <>
-              <b>Nenhum rastreamento importado ainda.</b> Os leads desta tela vêm do “Relatório analítico de
+              <b>Nenhum rastreamento importado ainda.</b> Os leads do Meta vêm do “Relatório analítico de
               {' '}rastreamento de posts” do Matrix: exporte o CSV na tela de relatórios do Matrix e importe aqui.
             </>
           )}
+          {' '}Google, site e Melhor Plano chegam sozinhos, pela etiqueta de origem do Matrix
+          {frescor?.etiquetas ? <> (até <b>{labelData(frescor.etiquetas)}</b>)</> : null}.
         </div>
         <a
           className="botao-enquadrar"
@@ -151,8 +157,20 @@ function AvisoFrescor({ frescor }) {
   );
 }
 
+/** Valor que não existe (custo de origem orgânica) é "—", não zero. */
+const ouTraco = (f) => (v) => (v === null || v === undefined ? '—' : f(v));
+
+const COLUNAS_ORIGEM = [
+  { key: 'key', titulo: 'ORIGEM', align: 'left' },
+  { key: 'leads', titulo: 'LEADS', fmt: int, databar: { cor: CORES.gold } },
+  { key: 'vendas', titulo: 'VENDAS', fmt: int },
+  { key: 'conversao', titulo: 'CONVERSÃO', fmt: pct },
+  { key: 'investimento', titulo: 'INVESTIMENTO', fmt: ouTraco(brl) },
+  { key: 'custoPorLead', titulo: 'CUSTO / LEAD', fmt: ouTraco(brl) },
+];
+
 const COLUNAS_ANUNCIO = [
-  { key: 'key', titulo: 'ANÚNCIO', align: 'left' },
+  { key: 'key', titulo: 'ANÚNCIO / ENTRADA', align: 'left' },
   { key: 'leads', titulo: 'LEADS', fmt: int, databar: { cor: CORES.gold } },
   { key: 'vendas', titulo: 'VENDAS', fmt: int },
   { key: 'conversao', titulo: 'CONVERSÃO', fmt: pct },
@@ -200,14 +218,20 @@ function PaginaGeral({ filtros }) {
 
       <div className="kpi-faixa">
         <Kpi value={brl(k?.investimento || 0)} label="INVESTIMENTO" desc={`Meta ${brl(k?.investimentoMeta || 0)} · Google ${brl(k?.investimentoGoogle || 0)}`} />
-        <Kpi value={int(k?.leads || 0)} label="LEADS DE ANÚNCIO" small desc="rastreamento de posts do Matrix" />
+        <Kpi
+          value={int(k?.leads || 0)}
+          label="LEADS"
+          small
+          desc={`Meta ${int(k?.leadsMeta || 0)} · outras origens ${int((k?.leads || 0) - (k?.leadsMeta || 0))}`}
+          title="Um lead por protocolo. Meta pelo rastreamento de posts; Google, site e Melhor Plano pela etiqueta de origem do Matrix."
+        />
         <Kpi value={int(k?.vendas || 0)} label="VENDAS CONCLUÍDAS" small desc={`conversão ${pct(k?.conversao || 0)}`} />
         <Kpi
           value={brl(k?.custoPorLead || 0)}
           label="CUSTO / LEAD (META)"
           small
-          desc={`${brl(k?.investimentoMetaCoberto || 0)} do Meta ÷ leads`}
-          title="Só o gasto do Meta (o rastreamento registra clique em anúncio do Meta) e só dos dias que o rastreamento importado cobre — gasto de mês sem lead importado não entra na divisão. Recrutamento entra apenas com o botão da barra."
+          desc={`${brl(k?.investimentoMetaCoberto || 0)} ÷ ${int(k?.leadsMeta || 0)} leads do Meta`}
+          title="Gasto do Meta contra lead do Meta, só nos dias que o rastreamento importado cobre — lead do site ou do Melhor Plano não entra no divisor, e gasto de mês sem lead importado não entra no dividendo. Recrutamento entra apenas com o botão da barra."
         />
         <Kpi
           value={pct(k?.fatiaSemAtendente || 0)}
@@ -218,9 +242,21 @@ function PaginaGeral({ filtros }) {
         />
       </div>
 
+      <Visual
+        title="LEADS POR ORIGEM"
+        sub="custo por lead só onde há investimento; site e Melhor Plano não têm gasto em tabela nossa"
+        flush
+        className="v-auto"
+      >
+        {vazio ? <Loading />
+          : (data?.porOrigem || []).length
+            ? <Tabela colunas={COLUNAS_ORIGEM} dados={data.porOrigem} />
+            : <Vazio texto="Nenhum lead nem investimento no período." />}
+      </Visual>
+
       <div className="grid linha-64-36">
         <Visual
-          title="INVESTIMENTO META x LEADS / MÊS"
+          title="INVESTIMENTO META x LEADS DO META / MÊS"
           sub="o gasto que gerou o lead e o lead que ele gerou, no mesmo eixo do tempo"
           className="v-grafico"
         >
@@ -230,8 +266,8 @@ function PaginaGeral({ filtros }) {
               barKey="investimentoMeta"
               barName="INVESTIMENTO META"
               barFmt={brl}
-              lineKey="leads"
-              lineName="LEADS"
+              lineKey="leadsMeta"
+              lineName="LEADS DO META"
               escalaSecundaria
             />
           )}
@@ -243,8 +279,8 @@ function PaginaGeral({ filtros }) {
       </div>
 
       <Visual
-        title="LEADS POR ANÚNCIO"
-        sub="o título do anúncio em que a pessoa clicou — o rastreamento não diz a campanha, e o mesmo título roda em várias"
+        title="LEADS POR ANÚNCIO / ENTRADA"
+        sub="o título do anúncio do Meta, ou o botão por onde a conversa começou — nenhuma das fontes diz a campanha"
         flush
         className="v-tabela"
         actions={(
@@ -262,7 +298,7 @@ function PaginaGeral({ filtros }) {
 
       <Visual
         title="POR CIDADE"
-        sub="investimento das campanhas que nomeiam a cidade; lead pela cidade do título do anúncio ou da mensagem"
+        sub="investimento das campanhas que nomeiam a cidade; lead pela cidade do anúncio ou da mensagem (o de etiqueta não tem cidade)"
         flush
         className="v-tabela"
       >
@@ -323,17 +359,24 @@ function PaginaPlataforma({ filtros, plataforma }) {
           value={int(data?.kpis?.leads || 0)}
           label="LEADS NO MATRIX"
           small
-          desc="rastreamento de posts"
-          title="Leads que o Matrix registrou como vindos de anúncio. O rastreamento só cobre o Meta."
+          desc={ehGoogle ? 'etiqueta da landing page' : 'rastreamento de posts'}
+          title={ehGoogle
+            ? 'Conversas que o robô do Matrix etiquetou como vindas da landing page do Google (MARKETING_LANDINGPAGE_GOOGLEADS_…).'
+            : 'Leads que o rastreamento de posts do Matrix registrou como clique em anúncio do Meta.'}
         />
-        <Kpi value={brl(data?.kpis?.custoPorLead || 0)} label="CUSTO / LEAD" small />
+        <Kpi
+          value={brl(data?.kpis?.custoPorLead || 0)}
+          label="CUSTO / LEAD"
+          small
+          title="Gasto da plataforma só nos dias que a fonte de lead dela cobre, dividido pelos leads dela."
+        />
       </div>
 
       {ehGoogle && (
         <div className="banner">
-          O rastreamento de posts do Matrix registra o clique em anúncio do <b>Meta</b> (Facebook e Instagram), não
-          {' '}o do Google. O investimento do Google aparece aqui; o lead que ele gerou ainda não tem fonte que o
-          {' '}identifique no Matrix.
+          O lead do Google vem da <b>etiqueta da landing page</b> que o robô do Matrix grava quando a conversa começa
+          {' '}pelo botão da página (<i>MARKETING_LANDINGPAGE_GOOGLEADS_…</i>). Sem conversa etiquetada, o investimento
+          {' '}aparece e o lead fica em zero. Quem chega pelo botão do site entra como <b>Site</b>, na visão geral.
         </div>
       )}
 
@@ -377,10 +420,11 @@ function PaginaLeads({ filtros }) {
 
   const colunas = [
     { key: 'entrada', titulo: 'ENTRADA', align: 'center', fmt: labelData },
+    { key: 'origem', titulo: 'ORIGEM', align: 'left' },
     { key: 'protocolo', titulo: 'PROTOCOLO', align: 'left' },
     { key: 'contato', titulo: 'CONTATO', align: 'left' },
     { key: 'telefone', titulo: 'TELEFONE', align: 'left' },
-    { key: 'titulo', titulo: 'ANÚNCIO', align: 'left' },
+    { key: 'titulo', titulo: 'ANÚNCIO / ENTRADA', align: 'left' },
     { key: 'cidade', titulo: 'CIDADE', align: 'left' },
     { key: 'mensagem', titulo: 'PRIMEIRA MENSAGEM', align: 'left' },
     { key: 'atendente', titulo: 'ATENDENTE', align: 'left' },
@@ -396,16 +440,24 @@ function PaginaLeads({ filtros }) {
     { key: 'vendas', titulo: 'VENDAS', fmt: int },
     { key: 'fatiaSemAtendente', titulo: 'SEM ATENDENTE', fmt: pct },
   ];
+  const colunasOrigem = [
+    { key: 'key', titulo: 'ORIGEM', align: 'left' },
+    { key: 'leads', titulo: 'LEADS', fmt: int, databar: { cor: CORES.gold } },
+    { key: 'vendas', titulo: 'VENDAS', fmt: int },
+    { key: 'conversao', titulo: 'CONVERSÃO', fmt: pct },
+    { key: 'abandono', titulo: 'ABANDONO', fmt: pct },
+    { key: 'fatiaSemAtendente', titulo: 'SEM ATENDENTE', fmt: pct },
+  ];
 
   if (error) return <Erro erro={error} />;
 
   return (
     <>
-      <SlicerBarCampanhas campos={['cidade', 'anuncio', 'tipo', 'classificacao', 'atendente']} />
+      <SlicerBarCampanhas campos={['plataforma', 'cidade', 'anuncio', 'tipo', 'classificacao', 'atendente']} />
       <Importacao frescor={data?.frescor} />
 
       <div className="kpi-faixa">
-        <Kpi value={int(k?.leads || 0)} label="LEADS DE ANÚNCIO" desc="um por protocolo do rastreamento" />
+        <Kpi value={int(k?.leads || 0)} label="LEADS" desc="um por protocolo, de todas as origens" />
         <Kpi value={int(k?.vendas || 0)} label="VENDAS CONCLUÍDAS" small desc={`efetividade ${pct(k?.conversao || 0)}`} />
         <Kpi
           value={pct(k?.abandono || 0)}
@@ -423,6 +475,10 @@ function PaginaLeads({ filtros }) {
         />
       </div>
 
+      <Visual title="POR ORIGEM" sub="Meta pelo rastreamento; Google, site e Melhor Plano pela etiqueta do Matrix" flush className="v-auto">
+        {vazio ? <Loading /> : <Tabela colunas={colunasOrigem} dados={data?.porOrigem || []} ordemInicial={{ key: 'leads', dir: 'desc' }} />}
+      </Visual>
+
       <Visual title="LEADS x VENDAS / MÊS" className="v-grafico">
         {vazio ? <Loading /> : (
           <ComboChart data={serie} barKey="leads" barName="LEADS" lineKey="vendas" lineName="VENDAS" escalaSecundaria />
@@ -434,8 +490,8 @@ function PaginaLeads({ filtros }) {
           {vazio ? <Loading /> : <Tabela colunas={contagem('CLASSIFICAÇÃO')} dados={data?.porClassificacao || []} />}
         </Visual>
         <Visual
-          title="POR ANÚNCIO"
-          sub="o título do anúncio em que a pessoa clicou"
+          title="POR ANÚNCIO / ENTRADA"
+          sub="o título do anúncio, ou o botão por onde a conversa começou"
           flush
           className="v-meia"
           actions={(

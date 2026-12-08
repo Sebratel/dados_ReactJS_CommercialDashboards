@@ -3,9 +3,11 @@
  * Marketing"). As três vivem no MariaDB que o dashboard já abre — nenhuma conexão
  * nova, nenhum segredo novo.
  *
- *   marketing_google_ads -> DB_Marketing      (investimento e cliques do Google)
- *   marketing_meta_ads   -> DB_Marketing      (investimento e alcance do Meta)
- *   db_matrix            -> API_WebDeveloper  (o atendimento que a campanha gerou)
+ *   marketing_google_ads            -> DB_Marketing      (investimento e cliques do Google)
+ *   marketing_meta_ads              -> DB_Marketing      (investimento e alcance do Meta)
+ *   marketing_matrix_rastreamento   -> DB_Marketing      (lead do Meta, CSV importado)
+ *   db_matrix_atendimento_analitico -> API_WebDeveloper  (lead das etiquetas de origem)
+ *   db_matrix                       -> API_WebDeveloper  (o desfecho do atendimento)
  *
  * AS COLUNAS DO GOOGLE SÃO TEXTO. `Custo`, `CPC méd.`, `CTR`, `Taxa de conv.` e
  * `Conversões` estão gravadas como varchar em português — '142,49', '13,36%'. O
@@ -137,8 +139,39 @@ export const RASTREAMENTO_LOTES_SQL = `
 `;
 
 /**
+ * AS ETIQUETAS DE ORIGEM — o lead que não passa pelo rastreamento do Meta.
+ *
+ * O robô do Matrix etiqueta a conversa quando a primeira mensagem é uma das
+ * mensagens prontas de cada porta de entrada (o botão de plano do site, a landing
+ * page do Google Ads, o Melhor Plano). Conferido em 03/12/2026 contra a primeira
+ * mensagem de cada atendimento pela API: os botões do site recebem a etiqueta em
+ * 99% das vezes e o Melhor Plano em 100%.
+ *
+ * Vem do `db_matrix_atendimento_analitico`, e não do `db_matrix`: o analítico tem
+ * também o atendimento que ficou só no robô, e o `db_matrix` não. A etiqueta fica
+ * no primeiro trecho do atendimento, como no `db_matrix`.
+ *
+ * Os padrões são largos de propósito. O nome muda com o tempo (o Melhor Plano já
+ * foi `marketing_campanha_melhor_plano`, `Melhorplano` e `marketing_melhor_plano`),
+ * vem em maiúscula e minúscula, e o documento das etiquetas escreve
+ * "LANGINGPAGE" e "ORGÂNICO" — o `_` do LIKE e a colação sem acento cobrem isso.
+ * Qual porta é cada etiqueta, quem decide é `origemDaEtiqueta` (model/campanhas.js).
+ */
+const ETIQUETA_DE_ORIGEM = `(a.tag LIKE '%SITE_ORGANICO%' OR a.tag LIKE '%MELHOR%PLANO%' OR a.tag LIKE '%GOOGLE%')`;
+
+export const ETIQUETAS_SQL = `
+  SELECT a.protocol_number AS protocolo,
+         DATE_FORMAT(a.entry_at, '%Y-%m-%d %H:%i:%s') AS entrada,
+         a.tag          AS tags,
+         a.contact_name AS contato,
+         a.phone        AS telefone
+  FROM API_WebDeveloper.db_matrix_atendimento_analitico AS a
+  WHERE a.report_date >= ? AND ${ETIQUETA_DE_ORIGEM}
+`;
+
+/**
  * O desfecho dos leads no Matrix: as linhas do `db_matrix` dos protocolos que o
- * rastreamento trouxe.
+ * rastreamento e as etiquetas de origem trouxeram.
  *
  * UM PROTOCOLO TEM VÁRIAS LINHAS — uma por trecho do atendimento (em set/2026,
  * 46 mil linhas para 31 mil protocolos). Por isso a consulta traz todas e o modelo
@@ -152,6 +185,8 @@ export const RASTREAMENTO_LOTES_SQL = `
  *
  * A coluna `protocolo` do `db_matrix` é bigint e não tem índice. A junção é pelo
  * número (o zero à esquerda do texto some no CAST), e a data limita a varredura.
+ * Os dois parâmetros são a mesma data, o recorte do dashboard: as etiquetas vêm
+ * desde 2025 e o rastreamento cabe dentro. Medido em 08/12/2026: 37 mil linhas em 4 s.
  */
 export const MATRIX_DOS_LEADS_SQL = `
   SELECT d.\`codigo\`           AS codigo,
@@ -165,11 +200,12 @@ export const MATRIX_DOS_LEADS_SQL = `
          d.\`atendente\`        AS atendente,
          d.\`cpf\`              AS cpf
   FROM API_WebDeveloper.db_matrix AS d
-  JOIN (SELECT DISTINCT CAST(protocolo AS UNSIGNED) AS p
-        FROM DB_Marketing.marketing_matrix_rastreamento) AS r
+  JOIN (SELECT CAST(protocolo AS UNSIGNED) AS p
+        FROM DB_Marketing.marketing_matrix_rastreamento
+        UNION
+        SELECT CAST(a.protocol_number AS UNSIGNED)
+        FROM API_WebDeveloper.db_matrix_atendimento_analitico AS a
+        WHERE a.report_date >= ? AND ${ETIQUETA_DE_ORIGEM}) AS r
     ON d.\`protocolo\` = r.p
-  WHERE d.\`data_entrada\` >= (
-    SELECT DATE_FORMAT(MIN(data_acesso) - INTERVAL 2 DAY, '%Y-%m-%d')
-    FROM DB_Marketing.marketing_matrix_rastreamento
-  )
+  WHERE d.\`data_entrada\` >= ?
 `;

@@ -21,7 +21,8 @@ import {
   construirCampanhas, registrarCargaCampanhas, setFonteCampanhas, setFonteErroCampanhas,
 } from '../model/campanhas.js';
 import {
-  GOOGLE_ADS_SQL, MATRIX_DOS_LEADS_SQL, META_ADS_SQL, RASTREAMENTO_LOTES_SQL, RASTREAMENTO_SQL,
+  ETIQUETAS_SQL, GOOGLE_ADS_SQL, MATRIX_DOS_LEADS_SQL, META_ADS_SQL, RASTREAMENTO_LOTES_SQL,
+  RASTREAMENTO_SQL,
 } from '../sql/marketing.js';
 import { garantirTabelas } from '../rastreamento.js';
 import { atualizarClima } from '../clima.js';
@@ -148,10 +149,10 @@ const SOURCES = {
    * recortá-las por data economizaria nada e esconderia o histórico de campanha
    * que rodou antes da janela.
    *
-   * Os leads vêm do RASTREAMENTO DE POSTS importado do Matrix (tabela nossa, ver
-   * src/rastreamento.js), e o desfecho de cada um vem do `db_matrix`, só dos
-   * protocolos que o rastreamento trouxe. Até out/2026 a base era o atendimento
-   * com tag de marketing, que cobria 36% dos leads de anúncio.
+   * Os leads do Meta vêm do RASTREAMENTO DE POSTS importado do Matrix (tabela
+   * nossa, ver src/rastreamento.js); os do Google, do site e do Melhor Plano vêm
+   * das ETIQUETAS DE ORIGEM que o robô do Matrix aplica (ver ETIQUETAS_SQL). O
+   * desfecho de todos vem do `db_matrix`, só dos protocolos dessas duas fontes.
    *
    * As três do rastreamento criam a tabela antes de ler: numa instalação nova a
    * tela abre vazia, pedindo a primeira importação, em vez de falhar.
@@ -166,9 +167,16 @@ const SOURCES = {
     grupo: 'mkt', destino: 'campanhas', alvo: 'lotes',
     run: async () => { await garantirTabelas(); return maria.query(RASTREAMENTO_LOTES_SQL); },
   },
+  etiquetasCampanhas: {
+    grupo: 'mkt', destino: 'campanhas', alvo: 'etiquetas',
+    run: () => maria.query(ETIQUETAS_SQL, [config.since]),
+  },
   matrixCampanhas: {
     grupo: 'mkt', destino: 'campanhas', alvo: 'matrix',
-    run: async () => { await garantirTabelas(); return maria.query(MATRIX_DOS_LEADS_SQL); },
+    run: async () => {
+      await garantirTabelas();
+      return maria.query(MATRIX_DOS_LEADS_SQL, [config.since, config.since]);
+    },
   },
 };
 

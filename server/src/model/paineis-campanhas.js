@@ -2,16 +2,15 @@
  * Os painéis da tela de CAMPANHAS.
  *
  * Quatro sub-páginas — visão geral, Google, Meta e o detalhamento dos leads. O
- * lead é o protocolo do RASTREAMENTO DE POSTS do Matrix (ver model/campanhas.js),
- * e não mais o atendimento com tag.
+ * lead é um protocolo: do RASTREAMENTO DE POSTS para o Meta, e da ETIQUETA DE
+ * ORIGEM do Matrix para o Google, o site e o Melhor Plano (ver model/campanhas.js).
  *
  * O QUE MUDOU NO CRUZAMENTO. A versão por tag montava um funil por campanha
  * ligando tag e nome de anúncio por semelhança (plataforma, família, cidade) e
- * rateando o gasto entre os grupos. O rastreamento não diz a campanha — traz o
- * título do anúncio, repetido entre campanhas — então esse funil virou "leads por
- * anúncio", e o custo por lead é calculado no nível em que a conta é exata: o
- * investimento do Meta contra os leads do Meta. O rastreamento só registra o
- * clique em anúncio do Meta (Click-to-WhatsApp); o Google não aparece nele.
+ * rateando o gasto entre os grupos. Nem o rastreamento nem a etiqueta dizem a
+ * campanha, então esse funil virou "leads por anúncio", e o custo por lead é
+ * calculado no nível em que a conta é exata: o investimento de uma plataforma
+ * contra os leads dela. Site e Melhor Plano não têm investimento aqui.
  */
 import { monthKey } from './dates.js';
 import {
@@ -112,39 +111,84 @@ function cidades(leads, anuncios) {
     .sort((a, b) => b.leads - a.leads);
 }
 
+const max = (l, f) => l.reduce((m, x) => { const v = f(x); return v && (!m || v > m) ? v : m; }, null);
+const min = (l, f) => l.reduce((m, x) => { const v = f(x); return v && (!m || v < m) ? v : m; }, null);
+
+/**
+ * Os leads de uma origem em toda a base, sem filtro — inclusive os que a regra de
+ * prioridade deu a outra origem: a fonte registrou o lead, e é o registro que diz
+ * até onde ela cobre.
+ */
+const daOrigem = (plataforma) => getEstadoCampanhas().atendimentos
+  .filter((a) => a.plataforma === plataforma || a.outrasOrigens?.includes(plataforma));
+
 /**
  * Até quando cada fonte tem dado, e a última importação do rastreamento.
  *
- * As três param em datas diferentes e isso muda a leitura: investimento de julho
+ * As fontes param em datas diferentes e isso muda a leitura: investimento de julho
  * contra lead de setembro dá custo zero. O rastreamento, por ser importado à mão,
- * pode simplesmente estar atrasado — a tela diz quando foi a última importação.
+ * pode simplesmente estar atrasado — a tela diz quando foi a última importação. As
+ * etiquetas chegam sozinhas, junto com o resto do Matrix.
  */
 export function frescor() {
   const estado = getEstadoCampanhas();
-  const max = (l, f) => l.reduce((m, x) => { const v = f(x); return v && (!m || v > m) ? v : m; }, null);
-  const min = (l, f) => l.reduce((m, x) => { const v = f(x); return v && (!m || v < m) ? v : m; }, null);
+  const meta = daOrigem('meta');
+  const etiquetas = estado.atendimentos.filter((a) => a.etiqueta);
   return {
     google: max(estado.anuncios.filter((a) => a.plataforma === 'google'), (a) => a.dia),
     meta: max(estado.anuncios.filter((a) => a.plataforma === 'meta'), (a) => a.dia),
-    rastreamentoDe: min(estado.atendimentos, (a) => a.entrada),
-    rastreamento: max(estado.atendimentos, (a) => a.entrada),
+    rastreamentoDe: min(meta, (a) => a.entrada),
+    rastreamento: max(meta, (a) => a.entrada),
+    etiquetas: max(etiquetas, (a) => a.entrada),
     ultimaImportacao: estado.importacoes[0] || null,
   };
 }
 
 /**
- * O gasto que PODE ter gerado os leads da tela: só os dias dentro do período que
- * o rastreamento cobre.
+ * O gasto que PODE ter gerado os leads de uma plataforma: só os dias dentro do
+ * período que a fonte de lead dela cobre.
  *
  * Sem isto, o custo por lead em "Tudo" dividia o gasto do Meta de janeiro a
  * outubro pelos leads de setembro — o único mês importado — e dava R$ 176 em vez
  * de R$ 22. O investimento continua aparecendo inteiro no seu cartão; só a
- * divisão usa o recorte coberto.
+ * divisão usa o recorte coberto. Plataforma sem nenhum lead cobre zero dias: o
+ * custo por lead fica vazio, e não o gasto inteiro dividido por nada.
  */
-function gastoCoberto(anuncios) {
-  const f = frescor();
-  if (!f.rastreamentoDe) return 0;
-  return soma(anuncios.filter((a) => a.dia && a.dia >= f.rastreamentoDe && a.dia <= f.rastreamento), (a) => a.investimento);
+function gastoCoberto(anuncios, plataforma) {
+  const leads = daOrigem(plataforma);
+  const de = min(leads, (a) => a.entrada);
+  const ate = max(leads, (a) => a.entrada);
+  if (!de) return 0;
+  return soma(anuncios.filter((a) => a.plataforma === plataforma && a.dia && a.dia >= de && a.dia <= ate), (a) => a.investimento);
+}
+
+/** As origens na ordem da tela: as pagas primeiro. */
+const ORIGENS = ['meta', 'google', 'site', 'melhor_plano'];
+
+/**
+ * Leads, vendas e custo por origem.
+ *
+ * Investimento e custo só existem para as plataformas de anúncio; o site é
+ * orgânico e o Melhor Plano não tem custo em tabela nossa — ali o custo fica
+ * vazio, e não zero, que pareceria lead de graça.
+ */
+function porOrigem(leads, anuncios) {
+  return ORIGENS.map((o) => {
+    const dela = leads.filter((a) => a.plataforma === o);
+    const investe = o === 'meta' || o === 'google';
+    const investimento = investe ? soma(anuncios.filter((a) => a.plataforma === o), (a) => a.investimento) : null;
+    const coberto = investe ? gastoCoberto(anuncios, o) : null;
+    const vendas = dela.filter((a) => a.venda).length;
+    return {
+      key: PLATAFORMAS[o] || o,
+      plataforma: o,
+      leads: dela.length,
+      vendas,
+      conversao: div(vendas, dela.length),
+      investimento,
+      custoPorLead: investe && dela.length ? coberto / dela.length : null,
+    };
+  }).filter((r) => r.leads || r.investimento);
 }
 
 /** Os indicadores de desfecho de uma lista de leads. */
@@ -166,9 +210,9 @@ function kpisDeLeads(leads) {
 /**
  * VISÃO GERAL — investimento e leads no mesmo período.
  *
- * O custo por lead usa o investimento do META: o rastreamento só registra lead de
- * anúncio do Meta, e dividir o gasto do Google por ele daria um custo que nenhum
- * lead pagou.
+ * O custo por lead do cartão é o do META: gasto do Meta contra lead do Meta.
+ * Somar o lead do site ou do Melhor Plano no denominador baratearia o anúncio com
+ * lead que ele não trouxe. O custo das outras origens fica na tabela por origem.
  */
 export function painelCampanhasVisaoGeral(flt) {
   const estado = getEstadoCampanhas();
@@ -176,8 +220,9 @@ export function painelCampanhasVisaoGeral(flt) {
   const leads = atendimentosFiltrados(flt);
   const google = anuncios.filter((a) => a.plataforma === 'google');
   const meta = anuncios.filter((a) => a.plataforma === 'meta');
+  const leadsMeta = leads.filter((a) => a.plataforma === 'meta');
   const investimentoMeta = soma(meta, (a) => a.investimento);
-  const metaCoberto = gastoCoberto(meta);
+  const metaCoberto = gastoCoberto(meta, 'meta');
   const k = kpisDeLeads(leads);
 
   return {
@@ -185,6 +230,7 @@ export function painelCampanhasVisaoGeral(flt) {
     frescor: frescor(),
     kpis: {
       ...k,
+      leadsMeta: leadsMeta.length,
       investimento: soma(anuncios, (a) => a.investimento),
       investimentoGoogle: soma(google, (a) => a.investimento),
       investimentoMeta,
@@ -192,15 +238,20 @@ export function painelCampanhasVisaoGeral(flt) {
       cliques: soma(google, (a) => a.cliques),
       resultadosMeta: soma(meta, (a) => a.resultados),
       investimentoMetaCoberto: metaCoberto,
-      custoPorLead: div(metaCoberto, k.leads),
-      custoPorVenda: div(metaCoberto, k.vendas),
+      custoPorLead: div(metaCoberto, leadsMeta.length),
+      custoPorVenda: div(metaCoberto, leadsMeta.filter((a) => a.venda).length),
       campanhasAtivas: new Set(anuncios.map((a) => a.campanha)).size,
     },
     serie: mesclarSeries(
       porMes(meta, (a) => a.dia, { investimentoMeta: (a) => a.investimento, resultadosMeta: (a) => a.resultados }),
       porMes(google, (a) => a.dia, { investimentoGoogle: (a) => a.investimento }),
-      porMes(leads, (a) => a.entrada, { leads: () => 1, vendas: (a) => (a.venda ? 1 : 0) }),
+      porMes(leads, (a) => a.entrada, {
+        leads: () => 1,
+        leadsMeta: (a) => (a.plataforma === 'meta' ? 1 : 0),
+        vendas: (a) => (a.venda ? 1 : 0),
+      }),
     ),
+    porOrigem: porOrigem(leads, anuncios),
     porAnuncio: desfechoPor(leads, (a) => a.titulo),
     porTipo: contar(leads, (a) => a.tipo),
     porCidade: cidades(leads, anuncios),
@@ -212,7 +263,7 @@ export function painelCampanhasVisaoGeral(flt) {
 export function painelCampanhasPlataforma(plataforma, flt) {
   const daPlataforma = { ...flt, plataforma: [plataforma] };
   const anuncios = anunciosFiltrados(daPlataforma);
-  // o lead do rastreamento é sempre do Meta: na página do Google a lista sai vazia
+  // o lead do Meta vem do rastreamento; o do Google, da etiqueta da landing page
   const leads = atendimentosFiltrados(daPlataforma);
   const investimento = soma(anuncios, (a) => a.investimento);
   const vendas = leads.filter((a) => a.venda).length;
@@ -258,8 +309,8 @@ export function painelCampanhasPlataforma(plataforma, flt) {
       campanhas: porCampanha.size,
       leads: leads.length,
       vendas,
-      custoPorLead: div(gastoCoberto(anuncios), leads.length),
-      custoPorVenda: div(gastoCoberto(anuncios), vendas),
+      custoPorLead: div(gastoCoberto(anuncios, plataforma), leads.length),
+      custoPorVenda: div(gastoCoberto(anuncios, plataforma), vendas),
     },
     serie: mesclarSeries(
       porMes(anuncios, (a) => a.dia, {
@@ -292,6 +343,7 @@ export function painelCampanhasAtendimentos(flt) {
       semAtendente: (a) => (a.noMatrix ? 0 : 1),
     }),
     porClassificacao: contar(leads, (a) => a.classificacao),
+    porOrigem: desfechoPor(leads, (a) => PLATAFORMAS[a.plataforma] || a.plataforma),
     porAnuncio: desfechoPor(leads, (a) => a.titulo),
     porCidade: desfechoPor(leads, (a) => a.cidade),
     porTipo: contar(leads, (a) => a.tipo),
@@ -304,6 +356,7 @@ export function painelCampanhasAtendimentos(flt) {
       .map((a) => ({
         protocolo: a.protocolo,
         entrada: a.entrada,
+        origem: PLATAFORMAS[a.plataforma] || a.plataforma,
         contato: a.contato,
         telefone: a.telefone,
         titulo: a.titulo,

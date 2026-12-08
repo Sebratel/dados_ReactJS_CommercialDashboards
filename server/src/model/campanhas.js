@@ -10,10 +10,19 @@
  *   meta          -> DB_Marketing.marketing_meta_ads
  *   rastreamento  -> DB_Marketing.marketing_matrix_rastreamento (CSV importado)
  *   lotes         -> as importações desse CSV
- *   matrix        -> API_WebDeveloper.db_matrix, só os protocolos do rastreamento
+ *   etiquetas     -> API_WebDeveloper.db_matrix_atendimento_analitico, só as
+ *                    etiquetas de origem (Google, site, Melhor Plano)
+ *   matrix        -> API_WebDeveloper.db_matrix, só os protocolos das duas acima
  *
- * O LEAD É O PROTOCOLO DO RASTREAMENTO DE POSTS. Até out/2026 era o atendimento com
- * tag de marketing, e a troca é o que esta versão faz. Em set/2026:
+ * O LEAD É UM PROTOCOLO, e vem de duas fontes:
+ *   - do Meta, pelo RASTREAMENTO DE POSTS: o Meta registra o anúncio clicado, e o
+ *     Matrix mostra isso num relatório que só sai em CSV;
+ *   - das outras portas, pela ETIQUETA DE ORIGEM: o robô do Matrix etiqueta a
+ *     conversa que começa com a mensagem pronta do botão do site, da landing page
+ *     do Google ou do Melhor Plano (ver `origemDaEtiqueta`).
+ *
+ * Para o Meta a etiqueta não serve. Até out/2026 o lead do Meta era o atendimento
+ * com tag de marketing, e a troca pelo rastreamento veio daqui. Em set/2026:
  *   - o rastreamento registrou 2.250 leads de anúncio;
  *   - só 819 tinham tag. A tag depende de a primeira mensagem bater com uma frase
  *     exata ("Vi seu anúncio EM Canoas" não aciona a regra que espera "DE"), e
@@ -64,11 +73,11 @@ export const SEM_ATENDENTE = '(NÃO CHEGOU A ATENDENTE)';
 export const SEM_CLASSIFICACAO = '(SEM CLASSIFICAÇÃO)';
 
 const estado = {
-  raw: { google: [], meta: [], rastreamento: [], lotes: [], matrix: [] },
+  raw: { google: [], meta: [], rastreamento: [], lotes: [], etiquetas: [], matrix: [] },
   fontes: {},
   anuncios: [],      // um dia de veiculação, das duas plataformas
   campanhas: [],     // uma campanha de anúncio, agregada
-  atendimentos: [],  // um lead de anúncio (protocolo do rastreamento)
+  atendimentos: [],  // um lead (protocolo do rastreamento ou de uma etiqueta de origem)
   importacoes: [],   // as últimas importações do CSV
   dims: { plataformas: [], familias: [], cidades: [], anuncios: [], tipos: [], classificacoes: [], atendentes: [] },
   versao: 0,
@@ -147,50 +156,69 @@ export const tituloDe = (v) => texto(v)
 
 const TIPO = { ad: 'Anúncio', post: 'Post impulsionado' };
 
+/** Agrupa linhas pelo protocolo, na forma sem zero à esquerda do `db_matrix`. */
+function porProtocolo(linhas) {
+  const m = new Map();
+  for (const r of linhas) {
+    const k = chaveProtocolo(r.protocolo);
+    if (!k) continue;
+    const l = m.get(k);
+    if (l) l.push(r); else m.set(k, [r]);
+  }
+  return m;
+}
+
 /**
- * Os leads: o rastreamento agrupado por protocolo, com o desfecho do Matrix.
+ * O desfecho de um lead no Matrix, das linhas do `db_matrix` daquele protocolo.
+ *
+ * O `db_matrix` tem uma linha por TRECHO do atendimento (cada transferência abre
+ * outro): venda em qualquer trecho conta como venda, e atendente e classificação
+ * vêm do último trecho que as tem. `outraClassificacao` é a que a fonte do lead
+ * trouxe, quando o Matrix não tem nenhuma.
+ */
+function desfechoNoMatrix(trechosDoProtocolo, outraClassificacao = null) {
+  const doMatrix = (trechosDoProtocolo || []).slice().sort((a, b) => Number(a.codigo) - Number(b.codigo));
+  const noMatrix = doMatrix.length > 0;
+  const ultimo = (campo, f = texto) => {
+    for (let i = doMatrix.length - 1; i >= 0; i -= 1) {
+      const v = f(doMatrix[i][campo]);
+      if (v) return v;
+    }
+    return null;
+  };
+  const vendeu = doMatrix.some((t) => classificacaoDe(t.classificacao) === VENDA);
+  const classificacao = vendeu ? VENDA
+    : ultimo('classificacao', classificacaoDe) || outraClassificacao || (noMatrix ? SEM_CLASSIFICACAO : SEM_ATENDENTE);
+  return {
+    noMatrix,
+    trechos: doMatrix.length,
+    classificacao,
+    venda: classificacao === VENDA,
+    abandono: classificacao === ABANDONO,
+    atendente: ultimo('atendente') || (noMatrix ? '(sem atendente)' : SEM_ATENDENTE),
+    servico: ultimo('servico') || null,
+    ativoReceptivo: noMatrix ? ativoReceptivoDe(ultimo('ativo_receptivo')) : '(não informado)',
+    cpf: ultimo('cpf') || '',
+    atendimento: noMatrix ? dia(doMatrix[0].data_atendimento) : null,
+    finalizacao: noMatrix ? dia(doMatrix[doMatrix.length - 1].data_finalizacao) : null,
+    contatoNoMatrix: ultimo('contato'),
+  };
+}
+
+/**
+ * Os leads do Meta: o rastreamento agrupado por protocolo, com o desfecho do Matrix.
  *
  * O rastreamento tem uma linha por MENSAGEM que o cliente mandou dentro do
  * atendimento rastreado; o lead é o protocolo, e quem o define é a primeira.
- * O `db_matrix` tem uma linha por TRECHO do atendimento (cada transferência abre
- * outro): venda em qualquer trecho conta como venda, e atendente e classificação
- * vêm do último trecho que as tem.
  */
 export function montarLeads(rastreamento, matrix) {
-  const trechos = new Map();
-  for (const r of matrix) {
-    const k = chaveProtocolo(r.protocolo);
-    if (!k) continue;
-    const l = trechos.get(k);
-    if (l) l.push(r); else trechos.set(k, [r]);
-  }
-
-  const porProtocolo = new Map();
-  for (const r of rastreamento) {
-    const k = chaveProtocolo(r.protocolo);
-    if (!k) continue;
-    const l = porProtocolo.get(k);
-    if (l) l.push(r); else porProtocolo.set(k, [r]);
-  }
-
+  const trechos = porProtocolo(matrix);
   const leads = [];
-  for (const [k, msgs] of porProtocolo) {
+  for (const [k, msgs] of porProtocolo(rastreamento)) {
     msgs.sort((a, b) => texto(a.data_acesso).localeCompare(texto(b.data_acesso)) || Number(a.cod) - Number(b.cod));
     const primeira = msgs[0];
-    const doMatrix = (trechos.get(k) || []).slice().sort((a, b) => Number(a.codigo) - Number(b.codigo));
-    const noMatrix = doMatrix.length > 0;
-
-    const ultimo = (campo, f = texto) => {
-      for (let i = doMatrix.length - 1; i >= 0; i -= 1) {
-        const v = f(doMatrix[i][campo]);
-        if (v) return v;
-      }
-      return null;
-    };
-    const vendeu = doMatrix.some((t) => classificacaoDe(t.classificacao) === VENDA);
     const doCsv = msgs.map((m) => classificacaoDe(m.classificacao)).filter(Boolean).pop() || null;
-    const classificacao = vendeu ? VENDA
-      : ultimo('classificacao', classificacaoDe) || doCsv || (noMatrix ? SEM_CLASSIFICACAO : SEM_ATENDENTE);
+    const { contatoNoMatrix, ...desfecho } = desfechoNoMatrix(trechos.get(k), doCsv);
 
     // a cidade que o anúncio ou o cliente nomeou — título primeiro, depois as mensagens
     const cidade = cidadeDe(primeira.titulo) || msgs.map((m) => cidadeDe(m.mensagem)).find(Boolean) || null;
@@ -202,25 +230,128 @@ export function montarLeads(rastreamento, matrix) {
       titulo: tituloDe(primeira.titulo),
       tipo: TIPO[texto(primeira.tipo).toLowerCase()] || texto(primeira.tipo) || '(não informado)',
       plataforma: 'meta',
+      etiqueta: null,
       cidade,
       mensagem: texto(primeira.mensagem).slice(0, 300),
       mensagens: msgs.length,
-      contato: texto(primeira.contato) || ultimo('contato'),
+      contato: texto(primeira.contato) || contatoNoMatrix,
       telefone: texto(primeira.telefone),
-      noMatrix,
-      trechos: doMatrix.length,
-      classificacao,
-      venda: classificacao === VENDA,
-      abandono: classificacao === ABANDONO,
-      atendente: ultimo('atendente') || (noMatrix ? '(sem atendente)' : SEM_ATENDENTE),
-      servico: ultimo('servico') || null,
-      ativoReceptivo: noMatrix ? ativoReceptivoDe(ultimo('ativo_receptivo')) : '(não informado)',
-      cpf: ultimo('cpf') || '',
-      atendimento: noMatrix ? dia(doMatrix[0].data_atendimento) : null,
-      finalizacao: noMatrix ? dia(doMatrix[doMatrix.length - 1].data_finalizacao) : null,
+      ...desfecho,
     });
   }
   return leads;
+}
+
+const sem = (v) => String(v ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase();
+const NOME_DO_PLANO = { TOP: 'Plano Top', PREMIUM: 'Plano Premium', EXCLUSIVE: 'Plano Exclusive' };
+
+/**
+ * A porta de entrada que a etiqueta do Matrix diz, ou `null` se nenhuma das
+ * etiquetas for de origem.
+ *
+ * A coluna traz várias etiquetas juntas, com `,` ou ` || ` entre elas e às vezes
+ * aspas em volta de tudo. Entre as de origem vale a mais específica: o botão do
+ * plano Top grava `..._PLANOS` e `..._PLANOS_TOP`, e o lead é do plano Top.
+ *
+ * Google vem antes das outras: se uma conversa tiver duas portas, a do anúncio
+ * pago é a que explica o lead. O prefixo nunca foi estável (o documento das
+ * etiquetas escreve "LANGINGPAGE"), então só `GOOGLE` decide.
+ */
+export function origemDaEtiqueta(tags) {
+  const lista = sem(tags).replace(/"/g, '').split(/\s*\|\|\s*|\s*,\s*/).map((t) => t.trim()).filter(Boolean);
+  const plano = (t) => NOME_DO_PLANO[t.match(/_(TOP|PREMIUM|EXCLUSIVE)$/)?.[1]] || null;
+
+  const google = lista.find((t) => t.includes('GOOGLE'));
+  if (google) {
+    const lp = /LAND|LANG/.test(google);
+    const base = lp ? 'Landing page Google' : 'Google Ads';
+    return {
+      plataforma: 'google',
+      titulo: plano(google) ? `${base} · ${plano(google)}` : base,
+      tipo: lp ? 'Landing page' : 'Etiqueta do Matrix',
+      etiqueta: google,
+    };
+  }
+  const melhor = lista.find((t) => /MELHOR_?PLANO/.test(t));
+  if (melhor) return { plataforma: 'melhor_plano', titulo: 'Melhor Plano', tipo: 'Comparador de planos', etiqueta: melhor };
+
+  const site = lista.filter((t) => t.includes('SITE_ORGANICO'));
+  if (site.length) {
+    const especifica = site.find(plano) || site.find((t) => t.endsWith('_CONTRATAR')) || site[0];
+    const titulo = plano(especifica) ? `Site · ${plano(especifica)}`
+      : especifica.endsWith('_CONTRATAR') ? 'Site · Falar com consultor'
+        : especifica.endsWith('_PLANOS') ? 'Site · Planos' : 'Site';
+    return { plataforma: 'site', titulo, tipo: 'Botão do site', etiqueta: especifica };
+  }
+  return null;
+}
+
+/**
+ * Os leads das etiquetas de origem: um por protocolo, com o desfecho do Matrix.
+ *
+ * O analítico tem uma linha por trecho e a etiqueta costuma estar só no primeiro;
+ * a consulta já traz só as linhas etiquetadas. A entrada é a do primeiro trecho
+ * etiquetado. Não há mensagem nem cidade: o analítico não guarda o texto, e a
+ * etiqueta não diz a cidade.
+ */
+export function montarLeadsDeEtiqueta(etiquetas, matrix) {
+  const trechos = porProtocolo(matrix);
+  const leads = [];
+  for (const [k, linhas] of porProtocolo(etiquetas)) {
+    linhas.sort((a, b) => texto(a.entrada).localeCompare(texto(b.entrada)));
+    const origem = origemDaEtiqueta(linhas.map((l) => l.tags).join(','));
+    if (!origem) continue;
+    const primeira = linhas[0];
+    const { contatoNoMatrix, ...desfecho } = desfechoNoMatrix(trechos.get(k));
+    leads.push({
+      protocolo: texto(primeira.protocolo),
+      entrada: dia(primeira.entrada),
+      entradaHora: texto(primeira.entrada),
+      titulo: origem.titulo,
+      tipo: origem.tipo,
+      plataforma: origem.plataforma,
+      etiqueta: origem.etiqueta,
+      cidade: null,
+      mensagem: '',
+      mensagens: null,
+      contato: texto(primeira.contato) || contatoNoMatrix || '',
+      telefone: texto(primeira.telefone),
+      ...desfecho,
+    });
+  }
+  return leads;
+}
+
+/**
+ * Um protocolo é UM lead, mesmo que duas fontes o reclamem.
+ *
+ * Acontece: em out/2026, 2% dos leads do rastreamento começaram com a mensagem
+ * pronta do botão do site — a pessoa tocou no anúncio do Meta e entrou depois por
+ * outra porta, e o WhatsApp manteve o anúncio preso à conversa. A regra é o canal
+ * pago antes do orgânico, e entre os pagos a porta que a mensagem declara:
+ * Google > Meta > Melhor Plano > site. Quem perde fica em `outrasOrigens`, e
+ * empresta o que só ela tem: a etiqueta não traz mensagem nem cidade, o
+ * rastreamento traz.
+ */
+const PRIORIDADE = ['google', 'meta', 'melhor_plano', 'site'];
+
+export function unirOrigens(...listas) {
+  const m = new Map();
+  for (const lead of listas.flat()) {
+    const k = chaveProtocolo(lead.protocolo);
+    const atual = m.get(k);
+    if (!atual) { m.set(k, { ...lead, outrasOrigens: [] }); continue; }
+    const [ganha, perde] = PRIORIDADE.indexOf(lead.plataforma) < PRIORIDADE.indexOf(atual.plataforma)
+      ? [lead, atual] : [atual, lead];
+    m.set(k, {
+      ...ganha,
+      mensagem: ganha.mensagem || perde.mensagem,
+      mensagens: ganha.mensagens ?? perde.mensagens,
+      cidade: ganha.cidade || perde.cidade,
+      outrasOrigens: [...new Set([...atual.outrasOrigens, perde.plataforma])],
+    });
+  }
+  return [...m.values()];
 }
 
 // ---------------------------------------------------------------------------
@@ -277,7 +408,10 @@ export function construirCampanhas() {
     });
   }
 
-  const atendimentos = montarLeads(estado.raw.rastreamento, estado.raw.matrix);
+  const atendimentos = unirOrigens(
+    montarLeads(estado.raw.rastreamento, estado.raw.matrix),
+    montarLeadsDeEtiqueta(estado.raw.etiquetas, estado.raw.matrix),
+  );
 
   // ---- campanhas de anúncio, agregadas
   const porCampanha = new Map();
@@ -373,9 +507,9 @@ export function anunciosFiltrados(flt) {
 /**
  * Leads depois dos filtros — o período recorta a ENTRADA (o primeiro contato).
  *
- * O filtro de TIPO DE CAMPANHA (`familia`) não recorta lead: o rastreamento não
- * diz de qual campanha o lead veio, só o título do anúncio. Fingir que recorta
- * mostraria o mesmo total com outro rótulo. A barra avisa isso.
+ * O filtro de TIPO DE CAMPANHA (`familia`) não recorta lead: nem o rastreamento
+ * nem a etiqueta dizem de qual campanha o lead veio. Fingir que recorta mostraria
+ * o mesmo total com outro rótulo. A barra avisa isso.
  */
 export function atendimentosFiltrados(flt) {
   return estado.atendimentos.filter((a) => {

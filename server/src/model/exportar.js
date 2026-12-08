@@ -17,6 +17,7 @@ import {
 } from './leads.js';
 import { parseFiltrosCampanhas } from './campanhas.js';
 import { linhasAtendimentosCampanhas, linhasCampanhasAnuncio } from './paineis-campanhas.js';
+import { PLATAFORMAS } from './vocabulario.js';
 import { planosMaisVendidos } from './paineis.js';
 import {
   cestaGeral, contratosGeral, filaGeral, parseFiltrosGeral, parseFiltrosPesquisa,
@@ -418,15 +419,18 @@ export const CONJUNTOS = {
   // `escopo: 'campanhas'` pelo mesmo motivo dos de condomínio: esta tela tem o
   // próprio par de datas (`cde`/`cate`) e as próprias dimensões.
   'campanhas-atendimentos': {
-    titulo: 'Campanhas — leads de anúncio',
-    descricao: 'Um lead do rastreamento de posts do Matrix por linha, com o anúncio de origem e o desfecho no Matrix.',
+    titulo: 'Campanhas — leads',
+    descricao: 'Um lead por linha — do rastreamento de posts (Meta) ou de uma etiqueta de origem do Matrix (Google, site, Melhor Plano) —, com a porta de entrada e o desfecho no Matrix.',
     tela: 'campanhas',
     arquivo: 'campanhas-leads',
     escopo: 'campanhas',
     colunas: () => [
       { titulo: 'PROTOCOLO', valor: (a) => a.protocolo },
       { titulo: 'ENTRADA', valor: (a) => a.entradaHora },
-      { titulo: 'ANÚNCIO', valor: (a) => a.titulo },
+      { titulo: 'ORIGEM', valor: (a) => PLATAFORMAS[a.plataforma] || a.plataforma },
+      { titulo: 'TAMBÉM VEIO DE', valor: (a) => (a.outrasOrigens || []).map((o) => PLATAFORMAS[o] || o).join(', ') },
+      { titulo: 'ETIQUETA', valor: (a) => a.etiqueta || '' },
+      { titulo: 'ANÚNCIO / ENTRADA', valor: (a) => a.titulo },
       { titulo: 'TIPO', valor: (a) => a.tipo },
       { titulo: 'CIDADE', valor: (a) => a.cidade || '' },
       { titulo: 'CONTATO', valor: (a) => a.contato },

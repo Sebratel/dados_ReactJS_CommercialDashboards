@@ -48,7 +48,8 @@ export function SlicerBarCampanhas({ campos = ['plataforma', 'familia', 'cidade'
    * esperar que o número de leads mude ao escolher uma campanha.
    */
   const OPCOES = {
-    plataforma: { campo: 'cplat', titulo: 'Plataforma', itens: rotular(dims?.plataformas, dims?.plataformasRotulo) },
+    // origem do lead e plataforma do investimento: Meta, Google, Site, Melhor Plano
+    plataforma: { campo: 'cplat', titulo: 'Origem', itens: rotular(dims?.plataformas, dims?.plataformasRotulo) },
     familia: { campo: 'cfam', titulo: 'Campanha (investimento)', itens: rotular(dims?.familias, dims?.familiasRotulo) },
     cidade: { campo: 'ccid', titulo: 'Cidade', itens: rotular(dims?.cidades) },
     anuncio: { campo: 'canun', titulo: 'Anúncio', itens: rotular(dims?.anuncios) },
