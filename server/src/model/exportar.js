@@ -15,9 +15,6 @@ import {
   duracaoTexto, linhasLeads, linhasNegociacoes, negociacoesPronto, painelDesempenho,
   parseFiltrosDesempenho, parseFiltrosLeads, parseFiltrosNegociacoes,
 } from './leads.js';
-import { parseFiltrosCampanhas } from './campanhas.js';
-import { linhasAtendimentosCampanhas, linhasCampanhasAnuncio } from './paineis-campanhas.js';
-import { PLATAFORMAS } from './vocabulario.js';
 import { planosMaisVendidos } from './paineis.js';
 import {
   cestaGeral, contratosGeral, filaGeral, parseFiltrosGeral, parseFiltrosPesquisa,
@@ -415,60 +412,6 @@ export const CONJUNTOS = {
       .sort((a, b) => b.negociacaoId - a.negociacaoId),
   },
 
-  // ------------------------------------------------------------- campanhas
-  // `escopo: 'campanhas'` pelo mesmo motivo dos de condomínio: esta tela tem o
-  // próprio par de datas (`cde`/`cate`) e as próprias dimensões.
-  'campanhas-atendimentos': {
-    titulo: 'Campanhas — leads',
-    descricao: 'Um lead por linha — do rastreamento de posts (Meta) ou de uma etiqueta de origem do Matrix (Google, site, Melhor Plano) —, com a porta de entrada e o desfecho no Matrix.',
-    tela: 'campanhas',
-    arquivo: 'campanhas-leads',
-    escopo: 'campanhas',
-    colunas: () => [
-      { titulo: 'PROTOCOLO', valor: (a) => a.protocolo },
-      { titulo: 'ENTRADA', valor: (a) => a.entradaHora },
-      { titulo: 'ORIGEM', valor: (a) => PLATAFORMAS[a.plataforma] || a.plataforma },
-      { titulo: 'TAMBÉM VEIO DE', valor: (a) => (a.outrasOrigens || []).map((o) => PLATAFORMAS[o] || o).join(', ') },
-      { titulo: 'ETIQUETA', valor: (a) => a.etiqueta || '' },
-      { titulo: 'ANÚNCIO / ENTRADA', valor: (a) => a.titulo },
-      { titulo: 'TIPO', valor: (a) => a.tipo },
-      { titulo: 'CIDADE', valor: (a) => a.cidade || '' },
-      { titulo: 'CONTATO', valor: (a) => a.contato },
-      { titulo: 'TELEFONE', valor: (a) => a.telefone },
-      { titulo: 'PRIMEIRA MENSAGEM', valor: (a) => a.mensagem },
-      { titulo: 'MENSAGENS', valor: (a) => inteiro(a.mensagens) },
-      { titulo: 'CHEGOU A ATENDENTE', valor: (a) => (a.noMatrix ? 'Sim' : 'Não') },
-      { titulo: 'ATENDIMENTO', valor: (a) => dataBR(a.atendimento) },
-      { titulo: 'FINALIZAÇÃO', valor: (a) => dataBR(a.finalizacao) },
-      { titulo: 'ATENDENTE', valor: (a) => a.atendente },
-      { titulo: 'CLASSIFICAÇÃO', valor: (a) => a.classificacao },
-      { titulo: 'VENDA CONCLUÍDA', valor: (a) => (a.venda ? 'Sim' : 'Não') },
-    ],
-    linhas: (flt) => linhasAtendimentosCampanhas(flt),
-  },
-  'campanhas-anuncios': {
-    titulo: 'Campanhas — investimento em anúncio',
-    descricao: 'Uma campanha de Google ou Meta por linha, com investimento, entrega e custo unitário no período.',
-    tela: 'campanhas',
-    arquivo: 'campanhas-anuncios',
-    escopo: 'campanhas',
-    colunas: () => [
-      { titulo: 'PLATAFORMA', valor: (c) => c.plataforma },
-      { titulo: 'CAMPANHA', valor: (c) => c.campanha },
-      { titulo: 'TIPO', valor: (c) => c.familia },
-      { titulo: 'CIDADE', valor: (c) => c.cidade },
-      { titulo: 'DE', valor: (c) => dataBR(c.de) },
-      { titulo: 'ATÉ', valor: (c) => dataBR(c.ate) },
-      { titulo: 'INVESTIMENTO', valor: (c) => numBR(c.investimento) },
-      { titulo: 'IMPRESSÕES', valor: (c) => inteiro(c.impressoes) },
-      { titulo: 'CLIQUES', valor: (c) => inteiro(c.cliques) },
-      { titulo: 'ALCANCE', valor: (c) => inteiro(c.alcance) },
-      { titulo: 'RESULTADOS', valor: (c) => inteiro(c.resultados) },
-      { titulo: 'CPM', valor: (c) => numBR(c.custoPorMil) },
-    ],
-    linhas: (flt) => linhasCampanhasAnuncio(flt),
-  },
-
   // ------------------------------------------- tabelas com amostra na tela
   /*
    * Os conjuntos abaixo são o "CSV completo" de tabelas que a tela corta para não
@@ -735,7 +678,6 @@ export function filtrosDoConjunto(conjunto, query = {}, equipesPermitidas = null
   if (conjunto?.escopo === 'condominios') return parseFiltrosCondominios(query);
   if (conjunto?.escopo === 'leads') return parseFiltrosLeads(query);
   if (conjunto?.escopo === 'negociacoes') return parseFiltrosNegociacoes(query);
-  if (conjunto?.escopo === 'campanhas') return parseFiltrosCampanhas(query);
   if (conjunto?.escopo === 'relatorios-geral') return parseFiltrosGeral(query, equipesPermitidas);
   if (conjunto?.escopo === 'relatorios-pesquisa') return parseFiltrosPesquisa(query);
   if (conjunto?.escopo === 'sla') return parseFiltrosSla(query, equipesPermitidas);

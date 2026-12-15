@@ -17,51 +17,7 @@ import { construirLeads, setFonteErroLeads, setFonteLeads } from '../model/leads
 import {
   construirRelatorios, setFonteErroRelatorios, setFonteRelatorios,
 } from '../model/relatorios.js';
-import {
-  construirCampanhas, registrarCargaCampanhas, setFonteCampanhas, setFonteErroCampanhas,
-} from '../model/campanhas.js';
-import {
-  ETIQUETAS_SQL, GOOGLE_ADS_SQL, MATRIX_DOS_LEADS_SQL, META_ADS_SQL, RASTREAMENTO_LOTES_SQL,
-  RASTREAMENTO_SQL,
-} from '../sql/marketing.js';
-import { garantirTabelas } from '../rastreamento.js';
 import { atualizarClima } from '../clima.js';
-import { metaConfigurado, sincronizarMeta } from '../metaAds.js';
-
-/**
- * Sincroniza o Meta Ads pela Marketing API e, em seguida, relê a tabela para o
- * modelo de campanhas. Não é uma "fonte" do modelo: ela ESCREVE no MariaDB, e a
- * fonte `metaAds` continua lendo a tabela — a mesma que a carga manual usava.
- *
- * Falha da API (token revogado, limite de taxa) não derruba a tela: o modelo
- * segue com o que já está na tabela, e o erro aparece no indicador de fontes.
- */
-let metaEmCurso = null;
-export async function sincronizarMetaEAtualizar(periodo = {}) {
-  if (!metaConfigurado()) return { pulado: 'Meta não configurado' };
-  // a rodada automática que chega com outra em curso só espera por ela; um
-  // período pedido à mão espera e depois roda o SEU período
-  if (metaEmCurso) {
-    if (!periodo.de && !periodo.ate) return metaEmCurso;
-    await metaEmCurso.catch(() => {});
-  }
-  metaEmCurso = (async () => {
-    try {
-      const r = await sincronizarMeta(periodo);
-      registrarCargaCampanhas('metaApi', { rows: r.linhas, ms: r.ms, de: r.de, ate: r.ate, novas: r.novas });
-      console.log(`[meta] ${r.de} a ${r.ate}: ${r.linhas} linhas (${r.novas} novas) em ${r.ms}ms`);
-      await refreshSource('metaAds');
-      return r;
-    } catch (err) {
-      setFonteErroCampanhas('metaApi', err);
-      console.error(`[meta] sincronização falhou: ${err.message}`);
-      throw err;
-    } finally {
-      metaEmCurso = null;
-    }
-  })();
-  return metaEmCurso;
-}
 
 /**
  * Seis cadências:
@@ -140,43 +96,6 @@ const SOURCES = {
   slaVendasAssistidas: {
     grupo: 'bko', destino: 'slaBko', alvo: 'vendasAssistidas',
     run: () => queryFile('sla_bko_venda_assistida', [new Date(Date.now() - 45 * 86400000).toISOString().slice(0, 10)]),
-  },
-
-  /**
-   * --- Campanhas de Marketing (modelo próprio) ---
-   *
-   * As três no MariaDB. Google e Meta vêm inteiras: são 762 e 2.177 linhas, e
-   * recortá-las por data economizaria nada e esconderia o histórico de campanha
-   * que rodou antes da janela.
-   *
-   * Os leads do Meta vêm do RASTREAMENTO DE POSTS importado do Matrix (tabela
-   * nossa, ver src/rastreamento.js); os do Google, do site e do Melhor Plano vêm
-   * das ETIQUETAS DE ORIGEM que o robô do Matrix aplica (ver ETIQUETAS_SQL). O
-   * desfecho de todos vem do `db_matrix`, só dos protocolos dessas duas fontes.
-   *
-   * As três do rastreamento criam a tabela antes de ler: numa instalação nova a
-   * tela abre vazia, pedindo a primeira importação, em vez de falhar.
-   */
-  googleAds: { grupo: 'mkt', destino: 'campanhas', alvo: 'google', run: () => maria.query(GOOGLE_ADS_SQL) },
-  metaAds: { grupo: 'mkt', destino: 'campanhas', alvo: 'meta', run: () => maria.query(META_ADS_SQL) },
-  rastreamento: {
-    grupo: 'mkt', destino: 'campanhas', alvo: 'rastreamento',
-    run: async () => { await garantirTabelas(); return maria.query(RASTREAMENTO_SQL); },
-  },
-  rastreamentoLotes: {
-    grupo: 'mkt', destino: 'campanhas', alvo: 'lotes',
-    run: async () => { await garantirTabelas(); return maria.query(RASTREAMENTO_LOTES_SQL); },
-  },
-  etiquetasCampanhas: {
-    grupo: 'mkt', destino: 'campanhas', alvo: 'etiquetas',
-    run: () => maria.query(ETIQUETAS_SQL, [config.since]),
-  },
-  matrixCampanhas: {
-    grupo: 'mkt', destino: 'campanhas', alvo: 'matrix',
-    run: async () => {
-      await garantirTabelas();
-      return maria.query(MATRIX_DOS_LEADS_SQL, [config.since, config.since]);
-    },
   },
 };
 
@@ -264,12 +183,6 @@ const DESTINOS = {
     erro: (_alvo, err) => setMetasDeCidadeErro(err),
     construir: () => estadoMetasDeCidade(),
     resumo: (s) => `metas de ativação: ${s.cidades} cidades em ${s.meses} mês(es)`,
-  },
-  campanhas: {
-    set: setFonteCampanhas,
-    erro: setFonteErroCampanhas,
-    construir: construirCampanhas,
-    resumo: (s) => `${s.campanhas.length} campanhas · ${s.anuncios.length} dias de veiculação · ${s.atendimentos.length} leads de anúncio`,
   },
   relatorios: {
     set: setFonteRelatorios,
@@ -395,15 +308,12 @@ export async function refreshAll() {
     console.log(`[etl] ETL_GRUPOS=${config.etlGrupos.join(',')} — os demais grupos não carregam neste processo`);
   }
   if (grupoAtivo('dims')) await refreshGroup('dims');
-  // sem await: a tela abre com a tabela como está, e o Meta da API entra quando chegar
-  if (grupoAtivo('mkt')) sincronizarMetaEAtualizar().catch(() => {});
   await Promise.all([
     grupoAtivo('full') ? refreshGroup('full') : null,
     grupoAtivo('hot') ? refreshSource('phone') : null,
     grupoAtivo('cond') ? refreshGroup('cond') : null,
     grupoAtivo('crm') ? refreshGroup('crm') : null,
     grupoAtivo('rel') ? refreshGroup('rel') : null,
-    grupoAtivo('mkt') ? refreshGroup('mkt') : null,
     grupoAtivo('clima') ? atualizarClima() : null,
     grupoAtivo('bko') ? refreshGroup('bko') : null,
   ]);
@@ -423,7 +333,6 @@ export function startScheduler() {
     crm: config.refresh.crm,
     rel: config.refresh.rel,
     bko: config.refresh.bko,
-    mkt: config.refresh.mkt,
   };
   // O clima não é banco nosso: uma busca por dia, e só. Ver src/clima.js.
   if (config.refresh.clima > 0 && grupoAtivo('clima')) {
@@ -432,13 +341,6 @@ export function startScheduler() {
     }, config.refresh.clima);
     tc.unref?.();
     console.log(`[etl] clima verifica a cada ${Math.round(config.refresh.clima / 1000)}s`);
-  }
-
-  // Meta Ads: chamada externa com limite de taxa — cadência própria, longe dos 15 min do grupo
-  if (config.refresh.meta > 0 && grupoAtivo('mkt') && metaConfigurado()) {
-    const tm = setInterval(() => { sincronizarMetaEAtualizar().catch(() => {}); }, config.refresh.meta);
-    tm.unref?.();
-    console.log(`[etl] Meta Ads sincroniza a cada ${Math.round(config.refresh.meta / 1000)}s (últimos ${config.meta.dias} dias)`);
   }
 
   for (const [grupo, intervalo] of Object.entries(grupos)) {

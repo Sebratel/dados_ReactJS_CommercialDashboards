@@ -1,4 +1,4 @@
-import express, { Router } from 'express';
+import { Router } from 'express';
 import { config } from '../config.js';
 import { exigirAuth } from '../auth/middleware.js';
 import {
@@ -9,10 +9,7 @@ import { listarQueries, testarQuery } from '../model/catalogo.js';
 import { definirJanela, estadoRecarga, janela, marcarRecarga, restaurarJanela } from '../janela.js';
 import { definirFeriados, estadoFeriados, restaurarFeriados } from '../feriados.js';
 import { definirMetas, estadoMetas, restaurarMetas } from '../metas.js';
-import { refreshAll, refreshSource, sincronizarMetaEAtualizar } from '../etl/refresh.js';
-import { metaConfigurado } from '../metaAds.js';
-import { importarRastreamento } from '../rastreamento.js';
-import { construirCampanhas } from '../model/campanhas.js';
+import { refreshAll } from '../etl/refresh.js';
 import { getState } from '../model/store.js';
 import { estado as estadoIA, listarModelos, remover as removerIA, salvar as salvarIA, testar as testarIA } from '../ia/registro.js';
 import { ROTULO_TIPO, TIPOS } from '../ia/provedor.js';
@@ -124,79 +121,6 @@ admin.put('/access/screens/:id', exigirAuth({ minPapel: 'admin' }), (req, res) =
     res.json({ ok: true, tela });
   } catch (err) {
     res.status(400).json({ error: err.message });
-  }
-});
-
-// ------------------------------------------- rastreamento de posts (Matrix)
-/**
- * Importa o CSV do "Relatório analítico de rastreamento de posts" do Matrix, que
- * é a base de leads da tela de Campanhas.
- *
- * QUEM PODE: quem tem acesso à tela de Campanhas, não só admin. Até 17/11/2026 era
- * `minPapel: 'admin'`, porque o arquivo traz telefone e, às vezes, CPF dentro da
- * mensagem — mas esse argumento não se sustentava: quem importa já baixou o CSV do
- * Matrix (que tem login próprio) e já enxerga esses mesmos leads, com telefone, na
- * tela. O portão não protegia o dado; só obrigava o marketing a pedir a um admin
- * para subir um arquivo que ele mesmo tinha em mãos.
- *
- * O que o portão de tela ainda protege é a ESCRITA: a base é compartilhada, e quem
- * importa troca o que todo mundo vê. Por isso continua valendo o acesso à tela
- * (`access.js`, lista de e-mails por tela) e o registro de autoria — `importado_por`
- * vai para a tabela e aparece no banner da tela, e a linha de log abaixo guarda
- * quem subiu o quê.
- *
- * O corpo é o ARQUIVO CRU (`application/octet-stream`), não JSON: a decodificação
- * precisa dos bytes para decidir entre UTF-8 e Windows-1252 (ver
- * model/rastreamento.js). O nome do arquivo vem no cabeçalho `X-Arquivo`.
- *
- * A resposta só volta depois de o modelo ser reconstruído, então a tela que
- * recarrega em seguida já mostra os leads novos.
- */
-admin.post(
-  '/campanhas/rastreamento',
-  exigirAuth({ tela: 'campanhas' }),
-  express.raw({ type: () => true, limit: '30mb' }),
-  async (req, res) => {
-    try {
-      if (!req.body?.length) return res.status(400).json({ error: 'Nenhum arquivo recebido.' });
-      const arquivo = req.get('X-Arquivo') ? decodeURIComponent(req.get('X-Arquivo')).slice(0, 255) : null;
-      const resultado = await importarRastreamento(req.body, { arquivo, usuario: req.usuario?.email || null });
-      console.log(`[rastreamento] ${req.usuario?.email}: ${arquivo} — ${resultado.linhas} linhas `
-        + `(${resultado.novas} novas, ${resultado.existentes} já existiam, ${resultado.recusadas} recusadas)`);
-      await Promise.all(['rastreamento', 'rastreamentoLotes', 'matrixCampanhas'].map(refreshSource));
-      construirCampanhas();
-      return res.json(resultado);
-    } catch (err) {
-      console.error('[rastreamento] importação falhou:', err.message);
-      return res.status(400).json({ error: err.message });
-    }
-  },
-);
-
-// ------------------------------------------------------ Meta Ads (Marketing API)
-/**
- * Sincroniza o Meta Ads de um período, sob demanda. Serve para trazer histórico
- * e para reprocessar um intervalo; a carga diária roda sozinha a cada
- * REFRESH_META_MS. Só admin: cada chamada consome o limite de taxa do app.
- *
- * Corpo: { de: 'AAAA-MM-DD', ate: 'AAAA-MM-DD' } — os dois opcionais; sem eles,
- * os últimos META_DIAS dias.
- */
-admin.post('/campanhas/meta/sincronizar', exigirAuth({ minPapel: 'admin' }), async (req, res) => {
-  const { de = null, ate = null } = req.body || {};
-  const data = /^\d{4}-\d{2}-\d{2}$/;
-  if ((de && !data.test(de)) || (ate && !data.test(ate)) || (de && ate && de > ate)) {
-    return res.status(400).json({ error: 'Use "de" e "ate" no formato AAAA-MM-DD, com de <= ate.' });
-  }
-  if (!metaConfigurado()) {
-    return res.status(400).json({ error: 'META_ACCESS_TOKEN e META_AD_ACCOUNT_ID não estão configurados.' });
-  }
-  try {
-    const r = await sincronizarMetaEAtualizar({ de, ate });
-    console.log(`[meta] sincronização manual por ${req.usuario?.email}: ${r.de} a ${r.ate}`);
-    return res.json(r);
-  } catch (err) {
-    return res.status(502).json({ error: err.message });
   }
 });
 
