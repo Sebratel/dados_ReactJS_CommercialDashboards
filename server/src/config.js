@@ -43,26 +43,6 @@ export const config = {
   },
 
   // MariaDB — dsn=dbMaria no Power BI
-  /**
-   * Meta Ads (Marketing API). Opcional: sem token e conta, a carga automática
-   * do investimento não roda e a tabela continua a da carga manual.
-   */
-  /*
-   * `META_AD_ACCOUNT_ID` aceita uma ou mais contas, separadas por vírgula, com ou
-   * sem o prefixo `act_` — a tela do Meta mostra só o número, e a API exige o
-   * prefixo. O portfólio Sebratel tem três contas (principal, DHO e V4).
-   */
-  meta: {
-    token: process.env.META_ACCESS_TOKEN || '',
-    contas: String(process.env.META_AD_ACCOUNT_ID || '')
-      .split(',')
-      .map((c) => c.trim().replace(/^act_/i, '').replace(/\D/g, ''))
-      .filter(Boolean)
-      .map((c) => `act_${c}`),
-    versao: process.env.META_API_VERSION || 'v23.0',
-    // dias reenviados a cada rodada: o Meta revisa os dias recentes
-    dias: num(process.env.META_DIAS, 7),
-  },
   maria: {
     host: process.env.DB_MARIA_HOST,
     database: process.env.DB_MARIA_DATABASE || 'DB_Applicattion',
@@ -109,7 +89,7 @@ export const config = {
    *
    * Existe para o desenvolvimento local: sem isso, cada reinício do servidor relê
    * as 13 consultas no Voalle de produção. Ex.: ETL_GRUPOS=dims,bko sobe só o que
-   * a tela do SLA BKO usa. Grupos: hot, full, dims, cond, crm, rel, mkt, clima, bko.
+   * a tela do SLA BKO usa. Grupos: hot, full, dims, cond, crm, rel, clima, bko.
    */
   etlGrupos: String(process.env.ETL_GRUPOS || '')
     .split(',').map((s) => s.trim().toLowerCase()).filter(Boolean),
@@ -143,10 +123,6 @@ export const config = {
     // medido no banco de produção. A 15 minutos isso é 2% do tempo com o Voalle
     // ocupado por esta tela, e nenhum dos quatro números muda de minuto a minuto.
     rel: num(process.env.REFRESH_REL_MS, 900000), // 15 min
-    // campanhas de marketing: Google e Meta são tabelas de carga (762 e 2.177
-    // linhas, alimentadas por importação, não por esteira), e o recorte do Matrix
-    // já sai filtrado por tag no banco. Nada aqui muda de minuto a minuto.
-    mkt: num(process.env.REFRESH_MKT_MS, 900000), // 15 min
     // clima: a verificação é de hora em hora, mas a BUSCA acontece uma vez por dia —
     // `atualizarClima` só vai à rede se o cache não for de hoje. O intervalo curto
     // existe para o dia virar sem esperar reinício, não para pedir de novo.
@@ -154,8 +130,6 @@ export const config = {
     // SLA do BKO: o Data Hub recalcula o conjunto a cada 60 min e a base do Elleven
     // leva ~3 min no Voalle. A 30 min isso é 10% do tempo com uma conexão ocupada.
     bko: num(process.env.REFRESH_BKO_MS, 1800000), // 30 min
-    // Meta Ads pela Marketing API: chamada externa, com limite de taxa — 3 h basta
-    meta: num(process.env.REFRESH_META_MS, 10800000), // 3 h
   },
 };
 

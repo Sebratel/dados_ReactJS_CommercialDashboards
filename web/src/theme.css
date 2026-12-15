@@ -867,31 +867,6 @@ table.matrix tfoot td {
 }
 .banner.error { background: #FDE7E9; border-color: #D64550; color: #7a1620; }
 
-/**
- * Faixa de origem dos leads na tela de Campanhas: o texto de quando foi a última
- * importação do rastreamento do Matrix e, para admin, o botão de importar. O
- * botão fica na mesma linha para ninguém precisar procurar onde se atualiza.
- */
-.banner.importacao { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.banner.importacao .texto { flex: 1 1 320px; min-width: 0; }
-.banner.importacao .botao-enquadrar:disabled { opacity: 0.6; cursor: progress; }
-.banner.importacao a.botao-enquadrar { text-decoration: none; }
-
-/**
- * Interruptor escrito na barra de filtros. Existe para a opcao que muda um total
- * por omissao (hoje, incluir campanha de recrutamento no investimento): ela nao
- * pode ficar escondida num menu, senao o numero muda sem nada na tela dizer.
- */
-.filtro-toggle {
-  display: inline-flex; align-items: center; gap: 5px;
-  padding: 5px 10px; border-radius: 4px; cursor: pointer;
-  border: 1px solid var(--pbi-grid); background: #fff;
-  font-size: 11.5px; color: var(--pbi-muted); white-space: nowrap;
-}
-.filtro-toggle:hover { border-color: var(--pbi-primary); color: var(--pbi-ink); }
-.filtro-toggle.on {
-  border-color: var(--pbi-primary); background: #FDF2F3; color: var(--pbi-primary); font-weight: 600;
-}
 /* aviso de recorte: mesma forma do banner, cor fria, para não competir com o
    dourado do texto explicativo que costuma estar logo acima */
 .banner.banner-aviso {

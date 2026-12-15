@@ -4,6 +4,11 @@ Réplica em React do relatório Power BI **COM - Gestão Comercial**, com os mes
 medidas, layout e paleta de cores — porém lendo os bancos em tempo quase real, sem depender
 do refresh manual do Power BI Service.
 
+> **Campanhas de Marketing saiu daqui em dezembro de 2026.** A tela virou o painel de
+> marketing, com repositório e stack próprios: `Sebratel/dados_ReactJS_MarketingDashboard`.
+> Lá os leads do Meta chegam pela API v3 do Matrix, sem a importação do CSV, e o Meta Ads
+> é sincronizado pela Marketing API. O fluxo do n8n do Google Ads (`n8n/`) foi junto.
+
 O arquivo `.pbip` de origem não é versionado aqui; ele continua com o time de BI e serviu
 como especificação da réplica (as consultas e medidas equivalentes estão documentadas abaixo).
 
