@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { config } from '../config.js';
 import { exigirAuth } from '../auth/middleware.js';
+import { conferirTokenHub, emitirSessao } from '../auth/hubSso.js';
 import {
   definirEscopo, definirPapel, definirPowerUser, definirTela, definirTelasDoEmail,
   listarTelas, listarUsuarios, matrizDeAcesso, papelDe, removerUsuario, telasDoUsuario,
@@ -18,13 +19,39 @@ import { exportar as exportarCofre, importar as importarCofre, saude as saudeCof
 export const admin = Router();
 
 // ------------------------------------------------------------------ sessão
-/** Configuração pública: o front precisa do client_id para montar o botão. */
+/**
+ * Configuração pública: o front precisa do `client_id` para montar o botão do
+ * Google e de saber se a entrada é só pelo HUBBI. Nenhum segredo sai daqui.
+ */
 admin.get('/auth/config', (req, res) => {
   res.json({
     clientId: config.auth.clientId,
     dominio: config.auth.dominio,
     habilitado: config.auth.habilitado,
+    hubSso: config.hub.sso,
+    hubOnly: config.hub.only,
+    hubUrl: config.hub.url,
   });
+});
+
+/**
+ * Troca o `sso_token` do HUBBI pela sessão própria do painel. Público por
+ * definição: é a porta de entrada. Toda a conferência (assinatura, validade,
+ * cartão, domínio, uso único) está em `auth/hubSso.js`.
+ */
+admin.post('/auth/hub', (req, res) => {
+  if (!config.hub.sso) return res.status(404).json({ error: 'Entrada pelo HUBBI desligada.' });
+  let quem;
+  try {
+    quem = conferirTokenHub(req.body?.token, { segredo: config.hub.segredo, appIds: config.hub.appIds });
+  } catch (e) {
+    console.warn(`[auth] ${e.message}`);
+    return res.status(401).json({ error: 'Link do HUBBI inválido ou vencido. Abra o painel de novo pelo HUBBI.' });
+  }
+  if (config.auth.dominio && !quem.email.endsWith(`@${config.auth.dominio}`)) {
+    return res.status(403).json({ error: `Acesso restrito a contas @${config.auth.dominio}.` });
+  }
+  return res.json({ ...emitirSessao(quem, { segredo: config.hub.segredo }), usuario: { email: quem.email, nome: quem.nome } });
 });
 
 /** Quem sou eu: papel efetivo + telas que posso abrir. */
@@ -39,6 +66,7 @@ admin.get('/me', exigirAuth(), (req, res) => {
     // quem enxerga uma fatia precisa saber disso, senão conclui que o número está
     // errado; a interface avisa no topo em vez de deixar o recorte invisível
     escopo: req.usuario.escopo?.equipes || null,
+    via: req.usuario.via || 'google',
   });
 });
 

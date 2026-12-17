@@ -81,8 +81,36 @@ function avisarSeChaveEfemera() {
   );
 }
 
+if (process.env.HUB_ONLY === 'true' && !config.hub.only) {
+  console.warn('[auth] HUB_ONLY=true IGNORADO: falta HUB_SSO_SECRET ou HUB_APP_ID (não há cartão do HUBBI configurado).');
+} else if (config.hub.only) {
+  console.log(`[auth] HUB_ONLY ativo: só entra quem vem do HUBBI (${config.hub.appIds.length} cartão(ões)) — sem exceção de admin.`);
+} else if (config.hub.sso) {
+  console.log(`[auth] entrada pelo HUBBI ligada (${config.hub.appIds.length} cartão(ões)); o login com Google continua valendo.`);
+}
+if (config.hub.segredo && config.hub.segredo.length < 32) {
+  console.warn('[auth] HUB_SSO_SECRET com menos de 32 caracteres: use o mesmo HUBBI_SSO_SECRET do HUBBI.');
+}
+
 const app = express();
 app.disable('x-powered-by');
+
+/**
+ * O HUBBI abre este painel num iframe. Com a entrada pelo HUBBI configurada,
+ * `frame-ancestors` libera só o próprio site e o HUBBI (produção e staging, a
+ * 3011); qualquer outro site que tente enquadrar a tela é barrado pelo navegador.
+ *
+ * Sem as variáveis do HUBBI o cabeçalho não é enviado, para nada mudar em quem
+ * já enquadra o painel hoje.
+ */
+const QUADROS = "frame-ancestors 'self' https://bi.sebratel.net.br http://186.219.134.246:3011";
+if (config.hub.sso) {
+  app.use((req, res, next) => {
+    res.setHeader('Content-Security-Policy', QUADROS);
+    res.removeHeader('X-Frame-Options');
+    next();
+  });
+}
 app.use(compression());
 app.use(cors());
 app.use(express.json());
