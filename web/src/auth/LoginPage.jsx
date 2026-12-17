@@ -14,7 +14,12 @@ function MarcaGoogle() {
 }
 
 export default function LoginPage() {
-  const { config, entrar, carregando, motivoSaida } = useSession();
+  const {
+    config, entrar, carregando, motivoSaida, erroHub,
+  } = useSession();
+  // HUB_ONLY: nenhum outro botão de login, só o caminho para o HUBBI
+  const hubOnly = Boolean(config?.hubOnly);
+  const hubUrl = config?.hubUrl || 'https://bi.sebratel.net.br';
   const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState(null);
 
@@ -66,46 +71,72 @@ export default function LoginPage() {
           <div className={`login-card${erro ? ' tremer' : ''}`}>
             <header>
               <span className="etiqueta">COM · Gestão Comercial</span>
-              <h1>Acessar o dashboard</h1>
-              <p>Entre com a sua conta Google corporativa. As telas liberadas dependem da sua permissão.</p>
+              <h1>{hubOnly ? 'Acesse pelo HUBBI' : 'Acessar o dashboard'}</h1>
+              <p>
+                {hubOnly
+                  ? 'Este painel abre só pelo HUBBI, com a sua conta corporativa.'
+                  : 'Entre com a sua conta Google corporativa. As telas liberadas dependem da sua permissão.'}
+              </p>
             </header>
 
-            {motivoSaida === 'expirada' && !erro && (
-              <div className="login-expirou">
-                <Icone nome="relogio" tamanho={15} />
-                <span>Sua sessão expirou e você foi desconectado. Entre novamente para continuar.</span>
-              </div>
+            {hubOnly ? (
+              <>
+                {(erroHub || motivoSaida === 'expirada' || motivoSaida === 'hub_only') && (
+                  <div className="login-expirou">
+                    <Icone nome="relogio" tamanho={15} />
+                    <span>{erroHub || 'Sua sessão terminou. Abra o painel de novo pelo HUBBI.'}</span>
+                  </div>
+                )}
+                <a
+                  className="botao-google"
+                  href={hubUrl}
+                  target="_top"
+                  rel="noopener"
+                  style={{ textDecoration: 'none', justifyContent: 'center' }}
+                >
+                  Abrir o HUBBI
+                </a>
+              </>
+            ) : (
+              <>
+                {motivoSaida === 'expirada' && !erro && (
+                  <div className="login-expirou">
+                    <Icone nome="relogio" tamanho={15} />
+                    <span>Sua sessão expirou e você foi desconectado. Entre novamente para continuar.</span>
+                  </div>
+                )}
+
+                <div className="login-aviso">
+                  <div className="icone"><Icone nome="cadeado" tamanho={17} /></div>
+                  <div>
+                    <p>
+                      Domínio liberado: <b>@{dominio}</b>
+                    </p>
+                    <span>Não é a sua conta? Saia do Google antes de entrar.</span>
+                  </div>
+                </div>
+
+                {erro && (
+                  <div className="banner error" role="alert"><Icone nome="alerta" tamanho={14} /> {erro}</div>
+                )}
+
+                {config && !config.clientId && (
+                  <div className="banner">
+                    O servidor está sem <code>GOOGLE_CLIENT_ID</code>. Configure no <code>.env</code> para habilitar o login.
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  className="botao-google"
+                  onClick={clicar}
+                  disabled={ocupado || carregando || !config?.clientId}
+                >
+                  <span className="marca">{ocupado ? <span className="spin"><Icone nome="atualizar" tamanho={16} /></span> : <MarcaGoogle />}</span>
+                  {ocupado ? 'Autenticando…' : 'Entrar com Google'}
+                </button>
+              </>
             )}
-
-            <div className="login-aviso">
-              <div className="icone"><Icone nome="cadeado" tamanho={17} /></div>
-              <div>
-                <p>
-                  Domínio liberado: <b>@{dominio}</b>
-                </p>
-                <span>Não é a sua conta? Saia do Google antes de entrar.</span>
-              </div>
-            </div>
-
-            {erro && (
-              <div className="banner error" role="alert"><Icone nome="alerta" tamanho={14} /> {erro}</div>
-            )}
-
-            {config && !config.clientId && (
-              <div className="banner">
-                O servidor está sem <code>GOOGLE_CLIENT_ID</code>. Configure no <code>.env</code> para habilitar o login.
-              </div>
-            )}
-
-            <button
-              type="button"
-              className="botao-google"
-              onClick={clicar}
-              disabled={ocupado || carregando || !config?.clientId}
-            >
-              <span className="marca">{ocupado ? <span className="spin"><Icone nome="atualizar" tamanho={16} /></span> : <MarcaGoogle />}</span>
-              {ocupado ? 'Autenticando…' : 'Entrar com Google'}
-            </button>
 
             <p className="login-rodape">
               Problemas para acessar? Fale com <a href="mailto:intel@sebratel.com.br">intel@sebratel.com.br</a>
