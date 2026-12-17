@@ -48,6 +48,12 @@ services:
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
       ADMIN_EMAILS: ${ADMIN_EMAILS}
       DEV_EMAILS: ${DEV_EMAILS}
+      # ---- só pelo HUBBI (README, "Só pelo HUBBI") ----
+      # Vazias = nada muda. HUB_ONLY só vale com o segredo E os cartões.
+      HUB_SSO_SECRET: ${HUB_SSO_SECRET}
+      HUB_APP_ID: ${HUB_APP_ID}
+      HUB_ONLY: ${HUB_ONLY:-false}
+      HUB_URL: ${HUB_URL:-https://bi.sebratel.net.br}
       # Espelho local da configuração. A fonte da verdade é a tabela
       # DB_ComercialDashboard.config no MariaDB — este caminho é só a rede de
       # segurança para o dashboard subir com o banco fora.

@@ -764,6 +764,44 @@ recusa o popup de login.
 Para desenvolver sem Google, use `AUTH_ENABLED=false` — o servidor libera tudo como admin.
 **Nunca** use isso em produção.
 
+### Só pelo HUBBI (`HUB_ONLY`)
+
+O painel pode exigir que a entrada seja pelo HUBBI (`bi.sebratel.net.br`) — o mesmo modelo
+dos 13 sistemas que só abrem pelo Hub Apps e do painel de Marketing, que nasceu cópia deste.
+
+**Como funciona.** O HUBBI abre a URL do cartão (com o caminho, ex. `/leads`) acrescentando
+`?sso_token=<jwt>`. O token é HS256, assinado com o segredo do HUBBI, vale 5 minutos e traz
+`{ sub, email, name, appId, aud, iss: 'hubbi', jti, iat, exp }`. Antes de o React montar, o
+front tira o token da URL (`history.replaceState`, o caminho fica) e o troca em
+`POST /api/auth/hub` por uma **sessão própria de 8 h** (`cmh1.…`), assinada com uma chave
+derivada do segredo e guardada no `sessionStorage` da aba. O servidor confere: algoritmo fixo
+HS256, assinatura, `exp`/`iat` (validade de no máximo 600 s), `appId` dentro da lista, e-mail
+`@sebratel.com.br` e uso único (por último, em memória — a stack tem um contêiner só).
+
+Papel, telas e escopo de equipe continuam vindo do cadastro do painel, pelo e-mail: o token
+só diz **quem** é. Quem não está no cadastro entra como `viewer`, como entraria pelo Google.
+
+| Variável | O quê |
+|---|---|
+| `HUB_SSO_SECRET` | O mesmo valor de `HUBBI_SSO_SECRET` no HUBBI (32+ caracteres). |
+| `HUB_APP_ID` | Ids dos cartões aceitos, separados por vírgula. O comercial tem um por tela: `hdWTnCXHTh6NkpSyB634` (/), `TST7QQmUUoqlixjWyqTk` (/condominios), `g77hDdHo9eGmRkhzcdAX` (/leads), `MVqjL9sxxtTpyOlB3c4c` (/relatorios), `fEKh4FlPL70IPAEKqcJK` (/vendas-canceladas). |
+| `HUB_ONLY` | `true` = só entra pelo HUBBI. Ignorada (com aviso no boot) sem as duas acima. |
+| `HUB_URL` | Link do botão "Abrir o HUBBI" na tela de bloqueio. Padrão `https://bi.sebratel.net.br`. |
+
+**Sem as variáveis, nada muda**: login com Google, sem `Content-Security-Policy`. Com segredo
+e cartões, a entrada pelo HUBBI passa a existir ao lado do Google e o painel só aceita ser
+enquadrado pelo próprio site e pelo HUBBI (`frame-ancestors 'self' https://bi.sebratel.net.br
+http://186.219.134.246:3011` — a 3011 é a staging do HUBBI). Com `HUB_ONLY=true`:
+
+- o token do Google é recusado **no servidor** (403 `HUB_ONLY`), inclusive o de quem já estava
+  logado — a tela volta para "Acesse pelo HUBBI";
+- não há exceção para admin, power user nem `ADMIN_EMAILS`;
+- `AUTH_ENABLED=false` deixa de valer e o `client_id` do Google nem sai em `/api/auth/config`;
+- colar a URL numa aba nova não entra: a sessão é da aba que recebeu o token.
+
+A porta de emergência é `HUB_ONLY=false` + redeploy. A sessão do HUBBI não se renova: quando
+vence, a tela pede para abrir de novo pelo HUBBI.
+
 ## SLA do BKO: o sexto relatório, e o primeiro que não vem só do Voalle
 
 Tela `/sla-bko`, modelo próprio em `src/model/slaBko.js`, grupo de carga `bko` (30 min,
@@ -1639,7 +1677,8 @@ banner da tela diz o número: recorte invisível gera chamado.
 | `GET /api/desempenho?por=vendedor\|cidade` | produtividade, status, resumo, funis, taxas, perdas |
 | `GET /api/premiacoes` | faixas de premiação |
 | `POST /api/refresh?group=hot\|full\|dims\|cond\|crm` | força releitura |
-| `GET /api/auth/config` | client_id do Google e domínio (público) |
+| `GET /api/auth/config` | client_id do Google, domínio e se a entrada é só pelo HUBBI (público) |
+| `POST /api/auth/hub` | troca o `sso_token` do HUBBI pela sessão do painel (público; 404 sem as variáveis do HUBBI) |
 | `GET /api/me` | e-mail, papel, atributo de power user e telas liberadas |
 | `GET/PUT/DELETE /api/access/users` | papéis (admin) |
 | `GET/PUT /api/access/screens` | acesso por tela (admin) |
