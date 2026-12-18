@@ -2,6 +2,11 @@
  * Sessão do usuário: guarda o access_token do Google (localStorage), consulta o
  * /api/me para saber papel e telas liberadas, e renova o token silenciosamente
  * quando ele expira (~1h) — mesmo padrão do churn_mvp.
+ *
+ * Entrada pelo HUBBI (17/12/2026): o HUBBI abre o painel com `?sso_token=`, que
+ * é trocado por uma sessão própria (`cmh1.…`) guardada no sessionStorage. Com
+ * HUB_ONLY no servidor, essa é a ÚNICA entrada. Mesmo modelo do painel de
+ * Marketing, que nasceu cópia deste.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -27,9 +32,36 @@ function gravar(dados) {
   } catch { /* modo privado */ }
 }
 
-// ---- token do Google (compartilhado com o api.js) -------------------------
-let tokenAtual = ler()?.token || null;
-let expiraEm = ler()?.expiraEm || null;
+/**
+ * Sessão vinda do HUBBI. Fica no sessionStorage da ABA (ou do quadro), e não no
+ * localStorage: colar a URL numa aba nova começa sem sessão, mesmo logo depois
+ * de entrar pelo HUBBI. Quem abriu pelo HUBBI numa aba nova (link http) entra,
+ * porque o token veio na URL daquela aba.
+ */
+const CHAVE_HUB = 'comercial-dashboard-hubbi';
+export const ehSessaoHub = (t) => typeof t === 'string' && t.startsWith('cmh1.');
+
+function lerHub() {
+  try {
+    const d = JSON.parse(sessionStorage.getItem(CHAVE_HUB) || 'null');
+    return d?.token && d.expiraEm > Date.now() ? d : null;
+  } catch {
+    return null;
+  }
+}
+
+function gravarHub(dados) {
+  try {
+    if (dados) sessionStorage.setItem(CHAVE_HUB, JSON.stringify(dados));
+    else sessionStorage.removeItem(CHAVE_HUB);
+  } catch { /* sem armazenamento */ }
+}
+
+// ---- token de acesso (compartilhado com o api.js) --------------------------
+// A sessão do HUBBI tem precedência sobre o token do Google guardado.
+const inicial = lerHub() || ler();
+let tokenAtual = inicial?.token || null;
+let expiraEm = inicial?.expiraEm || null;
 let clientIdAtual = null;
 let tokenClient = null;
 let scriptPromise = null;
@@ -42,12 +74,62 @@ const ouvintesFim = new Set();
 
 export const getToken = () => tokenAtual;
 
-function setToken(token, expiresIn) {
+function definirSessao(token, expiraEmMs) {
   tokenAtual = token;
-  expiraEm = token && expiresIn ? Date.now() + expiresIn * 1000 : null;
-  gravar(token ? { token, expiraEm } : null);
+  expiraEm = token ? expiraEmMs || null : null;
+  if (!token) {
+    gravar(null);
+    gravarHub(null);
+  } else if (ehSessaoHub(token)) {
+    gravarHub({ token, expiraEm });
+  } else {
+    gravar({ token, expiraEm });
+  }
   ouvintes.forEach((fn) => fn(token));
   agendarRenovacao();
+}
+
+function setToken(token, expiresIn) {
+  definirSessao(token, token && expiresIn ? Date.now() + expiresIn * 1000 : null);
+}
+
+/**
+ * Troca o `?sso_token=` do HUBBI pela sessão do painel ANTES de o React montar
+ * (ver main.jsx). Fora do React de propósito: o token é de uso único, e o efeito
+ * duplo do StrictMode faria a segunda troca falhar. A promessa é memorizada pelo
+ * mesmo motivo. O token sai da URL antes de qualquer outra coisa — e o caminho
+ * fica: quem veio do cartão /leads continua em /leads.
+ */
+let entradaHub = null;
+let erroEntradaHub = null;
+export const getErroEntradaHub = () => erroEntradaHub;
+
+export function iniciarEntradaHub() {
+  if (entradaHub) return entradaHub;
+  entradaHub = (async () => {
+    let url;
+    try { url = new URL(window.location.href); } catch { return; }
+    const sso = url.searchParams.get('sso_token');
+    if (!sso) return;
+    url.searchParams.delete('sso_token');
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+    try {
+      const r = await fetch('/api/auth/hub', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: sso }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !ehSessaoHub(d.token)) {
+        erroEntradaHub = d.error || 'Não foi possível entrar pelo HUBBI.';
+        return;
+      }
+      definirSessao(d.token, d.expiraEm);
+    } catch {
+      erroEntradaHub = 'Não foi possível falar com o servidor para entrar pelo HUBBI.';
+    }
+  })();
+  return entradaHub;
 }
 
 /**
@@ -64,7 +146,8 @@ function setToken(token, expiresIn) {
  */
 function agendarRenovacao() {
   clearTimeout(timerRenovacao);
-  if (!tokenAtual || !expiraEm) return;
+  // sessão do HUBBI não se renova: quando vence, o 401 encerra e o HUBBI reabre
+  if (!tokenAtual || !expiraEm || ehSessaoHub(tokenAtual)) return;
   const faltando = expiraEm - Date.now();
   const emQuanto = Math.max(5000, faltando - 5 * 60 * 1000);
   timerRenovacao = setTimeout(() => {
@@ -87,7 +170,7 @@ function agendarRenovacao() {
  * de volta a não ser sair e entrar na mão.
  */
 export function encerrarSessao(motivo = 'expirada', detalhe = null) {
-  if (!tokenAtual && !ler()) return; // já encerrada: não avisa duas vezes
+  if (!tokenAtual && !ler() && !lerHub()) return; // já encerrada: não avisa duas vezes
   const restava = expiraEm ? Math.round((expiraEm - Date.now()) / 1000) : null;
   // deixa rastro: um logout inesperado sem isso vira adivinhação
   console.warn('[sessão] encerrada', {
@@ -173,6 +256,7 @@ function pedirToken({ silencioso }) {
 
 /** Renovação silenciosa (sem popup) usada quando a API devolve 401. */
 export function renovarToken() {
+  if (ehSessaoHub(tokenAtual)) return Promise.reject(new Error('Sessão do HUBBI não se renova aqui.'));
   if (!clientIdAtual || !tokenClient) return Promise.reject(new Error('Login não inicializado.'));
   if (renovando) return renovando;
   renovando = pedirToken({ silencioso: true }).finally(() => { renovando = null; });
@@ -218,11 +302,21 @@ export function SessionProvider({ children }) {
   useEffect(() => {
     (async () => {
       try {
+        await iniciarEntradaHub();
         const cfg = await fetch('/api/auth/config').then((r) => r.json());
         setConfig(cfg);
-        if (cfg.clientId) await garantirClient(cfg.clientId).catch(() => {});
+        if (cfg.clientId && !cfg.hubOnly) await garantirClient(cfg.clientId).catch(() => {});
         if (!cfg.habilitado) {
           setUsuario({ email: 'dev@local', nome: 'Modo sem autenticação', papel: 'admin', powerUser: true, telas: null });
+          return;
+        }
+        /**
+         * HUB_ONLY: só vale a sessão do HUBBI. Token do Google guardado de antes
+         * cai direto na tela "Acesse pelo HUBBI" — o servidor recusaria de
+         * qualquer forma (403 HUB_ONLY).
+         */
+        if (cfg.hubOnly && !ehSessaoHub(tokenAtual)) {
+          limparSessao();
           return;
         }
         if (tokenAtual) {
@@ -238,6 +332,7 @@ export function SessionProvider({ children }) {
   }, []);
 
   const entrar = useCallback(async () => {
+    if (config?.hubOnly) throw new Error('Acesse pelo HUBBI.');
     if (!config?.clientId) throw new Error('GOOGLE_CLIENT_ID não configurado no servidor.');
     await garantirClient(config.clientId);
     await pedirToken({ silencioso: false });
@@ -263,6 +358,7 @@ export function SessionProvider({ children }) {
 
   const valor = useMemo(() => ({
     config, usuario, carregando, erro, token, entrar, sair, recarregarMe, motivoSaida,
+    erroHub: getErroEntradaHub(),
     ehAdmin: usuario?.papel === 'admin',
     // Power user corre por fora da hierarquia: o catálogo de queries é atribuição
     // do DEV, não do admin — mas quem acumula os dois papéis continua enxergando.
@@ -274,9 +370,20 @@ export function SessionProvider({ children }) {
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>;
 }
 
+/** 403 `{ code: 'HUB_ONLY' }`: o servidor só aceita quem vem do HUBBI. */
+export async function ehRecusaHubOnly(res) {
+  if (res.status !== 403) return false;
+  const c = await res.clone().json().catch(() => null);
+  return c?.code === 'HUB_ONLY';
+}
+
 async function buscarMe() {
   if (!tokenAtual) return null;
   const res = await fetch('/api/me', { headers: { Authorization: `Bearer ${tokenAtual}` } });
+  if (await ehRecusaHubOnly(res)) {
+    encerrarSessao('hub_only', '/api/me recusou: só pelo HUBBI');
+    return null;
+  }
   if (res.status === 401) {
     try {
       await renovarToken();

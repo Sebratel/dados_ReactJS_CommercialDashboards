@@ -17,6 +17,18 @@ for (const candidate of [
 
 const num = (v, d) => (v === undefined || v === '' || Number.isNaN(Number(v)) ? d : Number(v));
 
+/**
+ * Entrada pelo HUBBI: só existe com o segredo E pelo menos um id de cartão.
+ * `HUB_ONLY=true` sem os dois é ignorado (com aviso no boot), para a variável
+ * sozinha não trancar todo mundo do lado de fora.
+ *
+ * `HUB_APP_ID` é LISTA separada por vírgula: o comercial tem um cartão por tela
+ * no HUBBI, e o token de qualquer um deles abre o painel.
+ */
+const hubAppIds = [...new Set(String(process.env.HUB_APP_ID || '').split(',').map((s) => s.trim()).filter(Boolean))];
+const hubSso = Boolean(process.env.HUB_SSO_SECRET && hubAppIds.length);
+const hubOnly = hubSso && process.env.HUB_ONLY === 'true';
+
 export const config = {
   port: num(process.env.PORT, 8080),
   publicDir: process.env.PUBLIC_DIR || path.resolve(__dirname, '../public'),
@@ -71,11 +83,29 @@ export const config = {
 
   // Autenticação (Google) e controle de acesso
   auth: {
-    habilitado: String(process.env.AUTH_ENABLED ?? 'true').toLowerCase() !== 'false',
-    clientId: process.env.GOOGLE_CLIENT_ID || '',
+    // HUB_ONLY ativo força o login: AUTH_ENABLED=false não pode abrir o que o
+    // HUB_ONLY fechou
+    habilitado: hubOnly || String(process.env.AUTH_ENABLED ?? 'true').toLowerCase() !== 'false',
+    // com HUB_ONLY o client_id nem sai do servidor: não há botão do Google
+    clientId: hubOnly ? '' : (process.env.GOOGLE_CLIENT_ID || ''),
     clientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
     dominio: (process.env.ALLOWED_DOMAIN || 'sebratel.com.br').toLowerCase(),
   },
+
+  /**
+   * Entrada pelo HUBBI. Ver `auth/hubSso.js`.
+   *
+   * Com HUB_ONLY não há exceção: nem admin, nem power user, nem login com
+   * Google. A porta de emergência é HUB_ONLY=false + redeploy.
+   */
+  hub: {
+    segredo: process.env.HUB_SSO_SECRET || '',
+    appIds: hubAppIds,
+    sso: hubSso,
+    only: hubOnly,
+    url: process.env.HUB_URL || 'https://bi.sebratel.net.br',
+  },
+
   // Onde ficam papéis e permissões por tela (volume no Docker)
   accessPath: process.env.ACCESS_PATH
     ? path.resolve(process.env.ACCESS_PATH)

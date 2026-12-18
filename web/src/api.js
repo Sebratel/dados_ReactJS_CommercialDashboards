@@ -1,5 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { encerrarSessao, getToken, renovarToken } from './auth/session.jsx';
+import {
+  ehRecusaHubOnly, encerrarSessao, getToken, renovarToken,
+} from './auth/session.jsx';
 
 /** intervalo de auto-refresh do front (ms) */
 export const AUTO_REFRESH_MS = 60000;
@@ -170,6 +172,11 @@ export async function apiFetch(url, init = {}) {
   };
 
   let res = await fetch(url, comToken());
+  // HUB_ONLY é fim de sessão, não "sem permissão": volta à tela do HUBBI, sem laço
+  if (await ehRecusaHubOnly(res)) {
+    encerrarSessao('hub_only', `${url} recusou: só pelo HUBBI`);
+    return res;
+  }
   if (res.status === 401 && getToken()) {
     try {
       await renovarToken();

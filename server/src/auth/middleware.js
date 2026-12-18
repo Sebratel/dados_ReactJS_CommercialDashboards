@@ -1,5 +1,6 @@
 import { config } from '../config.js';
 import { usuarioDoToken } from './google.js';
+import { conferirSessao, ehSessaoHub } from './hubSso.js';
 import { ehPowerUser, escopoDe, papelDe, peloMenos, podeVerTela } from './access.js';
 import { equipesNoEscopo } from '../model/measures.js';
 
@@ -12,8 +13,34 @@ import { equipesNoEscopo } from '../model/measures.js';
  *   tela:      id da tela cujo ACL deve ser respeitado
  *
  * Com AUTH_ENABLED=false o middleware libera tudo — útil para rodar local sem
- * Google, nunca em produção.
+ * Google, nunca em produção. HUB_ONLY ignora a variável (ver config.js).
  */
+
+const RECUSA_HUB_ONLY = Symbol('HUB_ONLY');
+
+/**
+ * Quem é o dono do Bearer. Dois formatos convivem:
+ *
+ *   - sessão do HUBBI (`cmh1.…`), emitida por POST /api/auth/hub;
+ *   - access_token do Google (GSI), o login de sempre.
+ *
+ * Com HUB_ONLY o segundo é RECUSADO com 403 `HUB_ONLY`, sem exceção de admin ou
+ * power user — inclusive os tokens já emitidos antes de ligar a variável. Sem as
+ * variáveis do HUBBI, só o segundo existe e nada muda.
+ */
+async function usuarioDaRequisicao(token) {
+  const { hub } = config;
+  if (ehSessaoHub(token)) {
+    if (!hub.sso) return null;
+    return conferirSessao(token, { segredo: hub.segredo });
+  }
+  if (hub.only) return RECUSA_HUB_ONLY;
+  try {
+    return await usuarioDoToken(token);
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Aplica o escopo de dados reescrevendo o filtro de equipe da requisição.
@@ -48,11 +75,9 @@ export function exigirAuth({ minPapel = 'viewer', powerUser = false, tela = null
     const m = /^Bearer (.+)$/.exec(req.headers.authorization || '');
     if (!m) return res.status(401).json({ error: 'Faça login para acessar o dashboard.' });
 
-    let usuario = null;
-    try {
-      usuario = await usuarioDoToken(m[1]);
-    } catch {
-      usuario = null;
+    const usuario = await usuarioDaRequisicao(m[1]);
+    if (usuario === RECUSA_HUB_ONLY) {
+      return res.status(403).json({ code: 'HUB_ONLY', error: 'Acesse pelo HUBBI.' });
     }
     if (!usuario) return res.status(401).json({ error: 'Sessão expirada. Entre novamente.' });
 
