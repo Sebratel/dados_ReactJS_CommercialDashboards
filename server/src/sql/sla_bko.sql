@@ -25,10 +25,16 @@ WITH tipos_fibra AS (
     -- Ficam de fora Cortesia, CORPORATIVO, Rádio e Telefonia (com ou sem portabilidade).
     -- Título exato (TRIM) e dentro da lista original de tipos, para não puxar tipo novo
     -- que alguém cadastre com o mesmo nome.
+    --
+    -- PROJETO DEZEMBRO (dez/2026): 1322 (#HR - TEC - Instalação de Fibra / PROJETO
+    -- DEZEMBRO) e 1323 (TEC - Instalação de Fibra / PROJETO DEZEMBRO) são instalação de
+    -- fibra com título próprio, então entram pelo ID: a regra do título exato só existe
+    -- para proteger a lista original e não os alcançaria.
     SELECT id
     FROM incident_types
-    WHERE id IN (12, 1254, 1255, 1014, 1136, 249, 275, 1011, 1015)
-      AND TRIM(title) IN ('#HR - TEC - Instalação de Fibra', 'TEC - Instalação de Fibra')
+    WHERE (id IN (12, 1254, 1255, 1014, 1136, 249, 275, 1011, 1015)
+           AND TRIM(title) IN ('#HR - TEC - Instalação de Fibra', 'TEC - Instalação de Fibra'))
+       OR id IN (1322, 1323)
 ),
 assignments_filtradas AS (
     SELECT DISTINCT ai.assignment_id

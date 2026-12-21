@@ -40,11 +40,11 @@ FROM (
         p4.name           AS cliente,
         CASE
             WHEN plis.returned_date IS NOT NULL
-             AND plis.returned_date = (CASE WHEN it.id IN ('12', '1254', '1255', '1014', '1136', '249', '1015')
+             AND plis.returned_date = (CASE WHEN it.id IN ('12', '1254', '1255', '1014', '1136', '249', '1015', '1322', '1323')
                                             THEN plis.out_date ELSE a.conclusion_date END)
              AND fe.contrato IS NULL
             THEN NULL
-            ELSE (CASE WHEN it.id IN ('12', '1254', '1255', '1014', '1136', '249', '1015')
+            ELSE (CASE WHEN it.id IN ('12', '1254', '1255', '1014', '1136', '249', '1015', '1322', '1323')
                        THEN plis.out_date ELSE a.conclusion_date END)
         END AS data_ativacao
     FROM patrimony_packing_list_items plis
@@ -56,7 +56,7 @@ FROM (
     LEFT JOIN contract_service_tags cst   ON cst.id  = ppl.contract_service_tag_id
     LEFT JOIN contracts c                 ON c.id    = cst.contract_id
     LEFT JOIN ficou_equipamento fe        ON fe.contrato = c.contract_number
-    WHERE it.id IN ('12', '1254', '1255', '1014', '1136', '249', '275', '1011', '1015')
+    WHERE it.id IN ('12', '1254', '1255', '1014', '1136', '249', '275', '1011', '1015', '1322', '1323')
       AND plis.out_date > $1
 ) t
 WHERE contrato IS NOT NULL

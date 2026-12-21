@@ -1046,6 +1046,26 @@ com o rodapé — no Power BI também não fechava.
 
 ## 6. Diferenças propositais em relação ao Power BI
 
+### Projeto Dezembro: dois tipos de atendimento novos (1322 e 1323)
+
+Em dezembro/2026 o Voalle ganhou dois tipos de instalação de fibra para o projeto do mês. Os
+dois entram nas consultas pelo **id**, e as telas passam a contá-los sem mudança de código:
+
+| id | Título | Tecnologia | Marca `tem_tipo_padrao` |
+|---|---|---|---|
+| 1322 | `#HR - TEC - Instalação de Fibra / PROJETO DEZEMBRO` | FIBRA | sim (o #HR só sinaliza cliente urgente) |
+| 1323 | `TEC - Instalação de Fibra / PROJETO DEZEMBRO` | FIBRA | sim |
+
+| Consulta | O que mudou |
+|---|---|
+| `base.sql` | os dois entram na carga e na lista de FIBRA (sem isso virariam TELEFONIA); os dois entram na marca de tipo padrão das Vendas canceladas (1254/1255 seguem fora, como no relatório de origem) |
+| `aloc.sql` | os dois entram na carga e no ramo de fibra/rádio, cuja ativação é a **saída do equipamento** (`out_date`) |
+| `sla_bko.sql` | os dois entram na CTE `tipos_fibra` pelo id; a regra do título exato segue só para a lista original |
+
+Fora do escopo, de propósito: a fila de instalação (`backlog.sql`) continua com os tipos 12 e 249.
+O modelo vive em memória, então a recarga completa (na subida do container ou no ciclo `full`)
+recalcula todas as telas; a carga incremental só reprocessa os últimos dias.
+
 ### Ativações: a telefonia que o relatório antigo não conta
 
 O Power BI define a data de ativação assim (Power Query, tabela `general`):
