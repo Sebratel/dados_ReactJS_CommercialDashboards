@@ -38,15 +38,17 @@ FROM (
         c.amount               AS valor,
         it.title               AS tipo_solicitacao,
         -- O relatório de Vendas Canceladas não considera os tipos #HR (1254/1255).
+        -- PROJETO DEZEMBRO (1322 #HR / 1323 TEC): os dois entram na marca. O #HR só
+        -- sinaliza cliente urgente; nesses dois tipos não há motivo para separá-lo.
         -- Marcando aqui quais contratos têm algum atendimento fora deles, aquela
         -- tela reproduz o recorte exato sem precisar de uma segunda carga da base.
-        bool_or(it.id IN ('12', '1014', '1136', '249', '275', '1011', '1015'))
+        bool_or(it.id IN ('12', '1014', '1136', '249', '275', '1011', '1015', '1322', '1323'))
              OVER (PARTITION BY c.contract_number) AS tem_tipo_padrao,
         c.cancellation_motive  AS status_cancelamento,
         c.cancellation_date::date AS data_cancelado,
         isc.title              AS canal,
         CASE
-            WHEN it.id IN ('12', '1014', '1254', '1255', '1136') THEN 'FIBRA'
+            WHEN it.id IN ('12', '1014', '1254', '1255', '1136', '1322', '1323') THEN 'FIBRA'
             WHEN it.id IN ('249', '1015')                        THEN 'RÁDIO'
             ELSE 'TELEFONIA'
         END                    AS tecnologia,
@@ -61,7 +63,7 @@ FROM (
     LEFT JOIN people_crm_informations pci ON pci.person_id = p2.id
     LEFT JOIN industry_sectors isc        ON isc.id = pci.industry_sector_id
     LEFT JOIN region_cities rc            ON rc.region_id = p2.region_id
-    WHERE it.id IN ('12', '1254', '1255', '1014', '1136', '249', '275', '1011', '1015')
+    WHERE it.id IN ('12', '1254', '1255', '1014', '1136', '249', '275', '1011', '1015', '1322', '1323')
       AND c.created > $1
 ) t
 WHERE ordenado = 1
