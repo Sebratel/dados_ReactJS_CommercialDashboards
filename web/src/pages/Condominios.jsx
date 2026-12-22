@@ -25,6 +25,9 @@ import { baixarCSV, baixarDoServidor, sufixoPeriodo, tabelaParaCSV } from '../ex
  * rola: são seis faixas de conteúdo, e comprimir tudo numa tela deixaria as seis
  * ilegíveis.
  *
+ * O último par de blocos (protocolos de adequação de condomínio) NÃO vem do relatório:
+ * foi pedido à parte, e por isso fica depois de tudo o que o relatório tem.
+ *
  * DIFERENÇAS em relação ao relatório (as do banco estão em `sql/splitters.sql`):
  *
  *  - Os dois mapas (LOCALIZAÇÃO SPLITTERS e LOCALIZAÇÃO CLIENTE) não vieram: o
@@ -62,9 +65,69 @@ const corDaOcupacao = (linha) => escalaGradiente(Number(linha.percentual) || 0, 
 
 const diasTexto = (v) => (v === null || v === undefined ? '—' : `${int(v)} dias`);
 
+/** Texto livre digitado no Voalle: sem teto de largura, um assunto longo empurra as
+    outras colunas para fora do bloco. O texto inteiro aparece ao passar o mouse. */
+const comTeto = (maxWidth) => () => ({ maxWidth, overflow: 'hidden', textOverflow: 'ellipsis' });
+
+const colunasViabilidade = [
+  { key: 'protocolo', titulo: 'PROTOCOLO', align: 'left' },
+  { key: 'assunto', titulo: 'CONDOMÍNIO / ASSUNTO', align: 'left', estilo: comTeto(300) },
+  {
+    key: 'status',
+    titulo: 'STATUS',
+    align: 'center',
+    corFundo: (d) => (d.aberto ? CORES.goldSoft : undefined),
+  },
+  { key: 'abertura', titulo: 'ABERTURA', fmt: labelData },
+  { key: 'conclusao', titulo: 'CONCLUSÃO', fmt: labelData },
+  { key: 'responsavel', titulo: 'RESPONSÁVEL', align: 'left' },
+];
+
+/** O bloco das ordens junta duas categorias 3; a coluna diz qual das duas é a linha. */
+const colunasOrdens = [
+  ...colunasViabilidade.slice(0, 2),
+  {
+    key: 'categoria',
+    titulo: 'CATEGORIA 3',
+    align: 'left',
+    fmt: (v) => v.replace('Ordem de Adequação de Condomínio ', ''),
+  },
+  ...colunasViabilidade.slice(2),
+];
+
+/**
+ * Protocolos de adequação de condomínio de um dos lados, todos: são ~250 linhas em cada
+ * bloco. O CSV sai daqui mesmo porque a tabela já tem o conjunto inteiro.
+ */
+function BlocoProtocolos({ titulo, arquivo, colunas, bloco, erro, carregando }) {
+  return (
+    <Visual
+      title={titulo}
+      sub={bloco
+        ? `${int(bloco.total)} protocolos, ${int(bloco.abertos)} em aberto (no topo, em destaque) — não muda com os filtros desta tela`
+        : ''}
+      flush
+      className="v-meia"
+      actions={(
+        <BotaoExportar
+          titulo="Baixar todos os protocolos deste bloco em CSV"
+          onExportar={() => baixarCSV(arquivo, tabelaParaCSV(colunas, bloco?.linhas || []))}
+        />
+      )}
+    >
+      {erro && !bloco ? <Erro erro={erro} />
+        : carregando ? <Loading />
+          // sem `key` na ordem inicial vale a do servidor: em aberto primeiro. A altura
+          // máxima é para o celular, onde o bloco perde a altura fixa.
+          : <Tabela colunas={colunas} dados={bloco?.linhas || []} ordemInicial={{ key: null }} alturaMax="62vh" />}
+    </Visual>
+  );
+}
+
 export default function Condominios() {
   const { filtros } = useFilters();
   const { data, error, isLoading } = useDados('/condominios', filtros);
+  const protocolos = useDados('/condominios/protocolos', {});
 
   const vazio = isLoading && !data;
   const k = data?.kpis;
@@ -348,6 +411,26 @@ export default function Condominios() {
             : serieCidades.length ? <ComboChart data={serieCidades} barKey="clientes" barName="CLIENTES" />
               : <Vazio texto="Nenhum cliente em condomínio para os filtros selecionados" />}
         </Visual>
+      </div>
+
+      {/* fora do relatório: protocolos de adequação, separados pela categoria 3 do Voalle */}
+      <div className="grid linha-dupla">
+        <BlocoProtocolos
+          titulo="VIABILIDADE DE INFRAESTRUTURA PARA ADEQUAÇÃO"
+          arquivo="condominios-viabilidade-adequacao"
+          colunas={colunasViabilidade}
+          bloco={protocolos.data?.blocos?.viabilidade}
+          erro={protocolos.error}
+          carregando={protocolos.isLoading}
+        />
+        <BlocoProtocolos
+          titulo="ORDENS DE ADEQUAÇÃO — VERTICAL E HORIZONTAL"
+          arquivo="condominios-ordens-adequacao"
+          colunas={colunasOrdens}
+          bloco={protocolos.data?.blocos?.ordens}
+          erro={protocolos.error}
+          carregando={protocolos.isLoading}
+        />
       </div>
     </main>
   );

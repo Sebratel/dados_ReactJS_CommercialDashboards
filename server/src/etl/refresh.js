@@ -11,7 +11,7 @@ import {
 } from '../metas.js';
 import { build, mergeSource, setSource, setSourceError } from '../model/store.js';
 import {
-  construirCondominios, setFonteCondominios, setFonteErroCondominios,
+  CATEGORIAS_PROTOCOLOS, construirCondominios, setFonteCondominios, setFonteErroCondominios,
 } from '../model/condominios.js';
 import { construirLeads, setFonteErroLeads, setFonteLeads } from '../model/leads.js';
 import {
@@ -65,6 +65,7 @@ const SOURCES = {
   // splitter instalado em 2019 continua valendo hoje. Recarga completa mesmo.
   splitters: { grupo: 'cond', destino: 'condominios', alvo: 'portas', run: () => queryFile('splitters', []) },
   ocupacao: { grupo: 'cond', destino: 'condominios', alvo: 'ocupacao', run: () => queryFile('splitter_ocupacao', []) },
+  protocolosCond: { grupo: 'cond', destino: 'condominios', alvo: 'protocolos', run: () => queryFile('condominios_protocolos', [Object.values(CATEGORIAS_PROTOCOLOS).flat()]) },
 
   // --- CRM: leads e negociações (modelo próprio) ---
   leads: { grupo: 'crm', destino: 'leads', alvo: 'leads', run: () => queryFile('leads', [config.crmSince]) },
