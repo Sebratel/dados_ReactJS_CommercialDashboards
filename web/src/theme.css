@@ -711,22 +711,27 @@ body {
 .seg button.on { background: #fff; color: var(--pbi-primary); }
 
 /* Barra de um controle que vale para os blocos logo abaixo (status dos protocolos, em
-   Condomínios). Sobre fundo claro o segmentado precisa das cores invertidas, e aqui ele
-   quebra linha: a quantidade de botões depende dos dados. */
+   Condomínios). Botões soltos, e não o segmentado: aqui se marca mais de um. A caixinha
+   existe também desmarcada, para o botão não mudar de largura a cada clique. */
 .barra-blocos { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 .barra-blocos .rotulo {
   font-size: 10px; font-weight: 800; letter-spacing: 0.9px; text-transform: uppercase;
   color: var(--pbi-muted); margin-right: 2px;
 }
-.barra-blocos .seg {
-  flex: 0 1 auto; flex-wrap: wrap;
-  border-color: var(--pbi-borda); border-radius: 8px; background: #fff;
+.barra-blocos button {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 30px; padding: 0 10px;
+  border: 1px solid var(--pbi-borda); border-radius: 8px;
+  background: #fff; color: var(--pbi-muted); cursor: pointer;
+  font-family: var(--font); font-size: 12px; font-weight: 600; white-space: nowrap;
 }
-.barra-blocos .seg button {
-  color: var(--pbi-muted); text-transform: none; font-size: 12px; padding: 6px 12px;
+.barra-blocos button:hover { border-color: var(--pbi-primary); color: var(--pbi-primary); }
+.barra-blocos button.on { background: var(--pbi-primary); border-color: var(--pbi-primary); color: #fff; }
+.barra-blocos .caixa {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 13px; height: 13px; flex: 0 0 auto;
+  border: 1px solid currentColor; border-radius: 3px;
 }
-.barra-blocos .seg button:hover { background: #FCF3F4; color: var(--pbi-primary); }
-.barra-blocos .seg button.on { background: var(--pbi-primary); color: #fff; }
 .visual > .body {
   flex: 1;
   padding: 7px;
