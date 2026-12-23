@@ -709,6 +709,24 @@ body {
 }
 .seg button:hover { background: rgba(255, 255, 255, 0.16); }
 .seg button.on { background: #fff; color: var(--pbi-primary); }
+
+/* Barra de um controle que vale para os blocos logo abaixo (status dos protocolos, em
+   Condomínios). Sobre fundo claro o segmentado precisa das cores invertidas, e aqui ele
+   quebra linha: a quantidade de botões depende dos dados. */
+.barra-blocos { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.barra-blocos .rotulo {
+  font-size: 10px; font-weight: 800; letter-spacing: 0.9px; text-transform: uppercase;
+  color: var(--pbi-muted); margin-right: 2px;
+}
+.barra-blocos .seg {
+  flex: 0 1 auto; flex-wrap: wrap;
+  border-color: var(--pbi-borda); border-radius: 8px; background: #fff;
+}
+.barra-blocos .seg button {
+  color: var(--pbi-muted); text-transform: none; font-size: 12px; padding: 6px 12px;
+}
+.barra-blocos .seg button:hover { background: #FCF3F4; color: var(--pbi-primary); }
+.barra-blocos .seg button.on { background: var(--pbi-primary); color: #fff; }
 .visual > .body {
   flex: 1;
   padding: 7px;

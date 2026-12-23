@@ -1608,8 +1608,11 @@ Adequação de Condomínio Vertical* e *Horizontal*. A equipe não entra na regr
 protocolo passa por várias. Tipo e catálogo também não: cada categoria 3 tem os seus. Entram
 todos, sem recorte de data e sem amostra, com os em aberto (nem Encerrado nem Cancelado) no
 topo. Os filtros da tela não valem para eles: são da rede de splitters, e o protocolo não tem
-ligação com splitter no Voalle. A consulta é `condominios_protocolos.sql` e as categorias ficam
-em `CATEGORIAS_PROTOCOLOS`, em `model/condominios.js`.
+ligação com splitter no Voalle. O recorte deles é o seletor de **status** logo acima, que vale
+para os dois blocos e para o CSV: sai no arquivo tudo o que tem o status escolhido, e não só o
+que está visível. Os botões vêm dos status que existem nos dados. A consulta é
+`condominios_protocolos.sql` e as categorias ficam em `CATEGORIAS_PROTOCOLOS`, em
+`model/condominios.js`.
 
 
 ### Negociações: uma linha não é uma negociação
