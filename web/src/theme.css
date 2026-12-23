@@ -709,6 +709,29 @@ body {
 }
 .seg button:hover { background: rgba(255, 255, 255, 0.16); }
 .seg button.on { background: #fff; color: var(--pbi-primary); }
+
+/* Barra de um controle que vale para os blocos logo abaixo (status dos protocolos, em
+   Condomínios). Botões soltos, e não o segmentado: aqui se marca mais de um. A caixinha
+   existe também desmarcada, para o botão não mudar de largura a cada clique. */
+.barra-blocos { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.barra-blocos .rotulo {
+  font-size: 10px; font-weight: 800; letter-spacing: 0.9px; text-transform: uppercase;
+  color: var(--pbi-muted); margin-right: 2px;
+}
+.barra-blocos button {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 30px; padding: 0 10px;
+  border: 1px solid var(--pbi-borda); border-radius: 8px;
+  background: #fff; color: var(--pbi-muted); cursor: pointer;
+  font-family: var(--font); font-size: 12px; font-weight: 600; white-space: nowrap;
+}
+.barra-blocos button:hover { border-color: var(--pbi-primary); color: var(--pbi-primary); }
+.barra-blocos button.on { background: var(--pbi-primary); border-color: var(--pbi-primary); color: #fff; }
+.barra-blocos .caixa {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 13px; height: 13px; flex: 0 0 auto;
+  border: 1px solid currentColor; border-radius: 3px;
+}
 .visual > .body {
   flex: 1;
   padding: 7px;

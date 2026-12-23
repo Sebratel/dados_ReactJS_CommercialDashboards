@@ -8,7 +8,7 @@ import { loadSql, pool as pgPool } from '../db/pg.js';
 import * as maria from '../db/maria.js';
 import { GENERAL_COMMERCIAL_SQL, SENIOR_SQL, TEAMS_SQL } from '../sql/maria.js';
 import { getState } from './store.js';
-import { getEstadoCondominios } from './condominios.js';
+import { CATEGORIAS_PROTOCOLOS, getEstadoCondominios } from './condominios.js';
 import { getEstadoLeads } from './leads.js';
 import { getEstadoRelatorios } from './relatorios.js';
 
@@ -95,6 +95,16 @@ export const CATALOGO = [
     modelo: 'condominios',
     origemPbi: 'SPLITTER_(OCUPADA_/_DISPONIVEIS) + SPLITTER_(OCUPACAO)',
     params: () => [],
+  },
+  {
+    id: 'condominios_protocolos',
+    titulo: 'Condomínios — protocolos de adequação',
+    descricao: 'Protocolos de Infraestrutura > Adequação de condomínio, separados pela categoria 3: viabilidade de infraestrutura de um lado, ordens de adequação vertical e horizontal do outro. Em aberto e finalizados, sem recorte de data.',
+    banco: 'voalle',
+    fonte: 'protocolos',
+    modelo: 'condominios',
+    origemPbi: 'não existe no Power BI',
+    params: () => [Object.values(CATEGORIAS_PROTOCOLOS).flat()],
   },
   {
     id: 'leads',

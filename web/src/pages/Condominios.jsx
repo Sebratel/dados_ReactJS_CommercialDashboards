@@ -1,11 +1,16 @@
+import { useState } from 'react';
 import { useDados } from '../api';
 import { useFilters } from '../filters';
 import { SlicerBarCondominios } from '../components/SlicerBarCondominios';
+import { Icone } from '../components/Icone';
 import { BotaoExportar, Erro, Kpi, Loading, Vazio, Visual } from '../components/ui';
 import { ComboChart, CORES, escalaGradiente } from '../components/charts';
 import { Tabela } from '../components/tables';
 import { int, labelData, labelMes, pct, pct2 } from '../format';
 import { baixarCSV, baixarDoServidor, sufixoPeriodo, tabelaParaCSV } from '../exportar';
+import {
+  TODOS, alternarStatus, filtrarPorStatus, nomeDaSelecao, opcoesDeStatus, statusAceso,
+} from '../protocolos';
 
 /**
  * Réplica da página "CONDOMÍNIOS" do relatório Power BI "COM - Condomínios":
@@ -24,6 +29,9 @@ import { baixarCSV, baixarDoServidor, sufixoPeriodo, tabelaParaCSV } from '../ex
  * A página de origem tem 3950px de altura e foi feita para rolar. Aqui também
  * rola: são seis faixas de conteúdo, e comprimir tudo numa tela deixaria as seis
  * ilegíveis.
+ *
+ * O último par de blocos (protocolos de adequação de condomínio) NÃO vem do relatório:
+ * foi pedido à parte, e por isso fica depois de tudo o que o relatório tem.
  *
  * DIFERENÇAS em relação ao relatório (as do banco estão em `sql/splitters.sql`):
  *
@@ -62,9 +70,120 @@ const corDaOcupacao = (linha) => escalaGradiente(Number(linha.percentual) || 0, 
 
 const diasTexto = (v) => (v === null || v === undefined ? '—' : `${int(v)} dias`);
 
+/** Texto livre digitado no Voalle: sem teto de largura, um assunto longo empurra as
+    outras colunas para fora do bloco. O texto inteiro aparece ao passar o mouse. */
+const comTeto = (maxWidth) => () => ({ maxWidth, overflow: 'hidden', textOverflow: 'ellipsis' });
+
+const colunasViabilidade = [
+  { key: 'protocolo', titulo: 'PROTOCOLO', align: 'left' },
+  { key: 'assunto', titulo: 'CONDOMÍNIO / ASSUNTO', align: 'left', estilo: comTeto(300) },
+  {
+    key: 'status',
+    titulo: 'STATUS',
+    align: 'center',
+    corFundo: (d) => (d.aberto ? CORES.goldSoft : undefined),
+  },
+  { key: 'abertura', titulo: 'ABERTURA', fmt: labelData },
+  { key: 'conclusao', titulo: 'CONCLUSÃO', fmt: labelData },
+  { key: 'responsavel', titulo: 'RESPONSÁVEL', align: 'left' },
+];
+
+/** O bloco das ordens junta duas categorias 3; a coluna diz qual das duas é a linha. */
+const colunasOrdens = [
+  ...colunasViabilidade.slice(0, 2),
+  {
+    key: 'categoria',
+    titulo: 'CATEGORIA 3',
+    align: 'left',
+    fmt: (v) => v.replace('Ordem de Adequação de Condomínio ', ''),
+  },
+  ...colunasViabilidade.slice(2),
+];
+
+/**
+ * Status dos protocolos, com seleção múltipla: vale para os dois blocos de baixo e para o
+ * CSV deles. A caixinha em cada botão é o que diz que dá para marcar mais de um; "Todos"
+ * não tem porque não se soma a nada, só limpa a seleção.
+ */
+function SeletorStatus({ opcoes, selecao, onChange }) {
+  return (
+    <div className="barra-blocos" role="group" aria-label="Status dos protocolos">
+      <span className="rotulo">Status dos protocolos</span>
+      {opcoes.map((o) => {
+        const aceso = statusAceso(selecao, o);
+        return (
+          <button
+            key={o.id}
+            type="button"
+            className={aceso ? 'on' : undefined}
+            aria-pressed={aceso}
+            title={o.id === TODOS
+              ? 'Limpar a seleção e mostrar todos os status'
+              : 'Clique para marcar ou desmarcar. Dá para escolher mais de um status'}
+            onClick={() => onChange(alternarStatus(selecao, o, opcoes))}
+          >
+            {o.id !== TODOS && <span className="caixa">{aceso && <Icone nome="ok" tamanho={10} />}</span>}
+            {`${o.nome} (${int(o.n)})`}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * Protocolos de adequação de condomínio de um dos lados: ~250 linhas em cada bloco,
+ * todas na tabela, recortadas só pelos status escolhidos na barra de cima (`selecao`;
+ * `nomeStatus` é o texto dela).
+ *
+ * O CSV sai daqui mesmo porque a tabela já tem o conjunto inteiro. O botão diz quantas
+ * linhas vai baixar: no bloco cabem umas dez, e sem o número parece que só elas saem.
+ */
+function BlocoProtocolos({
+  titulo, arquivo, colunas, bloco, selecao, nomeStatus, erro, carregando,
+}) {
+  const todos = selecao.length === 0;
+  const linhas = filtrarPorStatus(bloco?.linhas || [], selecao);
+  const resumo = todos
+    ? `${int(bloco?.total)} protocolos, ${int(bloco?.abertos)} em aberto (no topo, em destaque)`
+    : `${nomeStatus}: ${int(linhas.length)} de ${int(bloco?.total)} protocolos`;
+  return (
+    <Visual
+      title={titulo}
+      sub={bloco ? `${resumo} — os filtros do topo da tela não valem aqui` : ''}
+      flush
+      className="v-meia"
+      actions={linhas.length > 0 && (
+        <BotaoExportar
+          rotulo={`CSV · ${int(linhas.length)} ${linhas.length === 1 ? 'linha' : 'linhas'}`}
+          titulo={todos
+            ? 'Baixar todos os protocolos deste bloco em CSV, e não só os que estão visíveis'
+            : `Baixar em CSV todos os protocolos deste bloco com os status escolhidos (${nomeStatus}), e não só os que estão visíveis`}
+          onExportar={() => baixarCSV(todos ? arquivo : `${arquivo}-${nomeStatus}`, tabelaParaCSV(colunas, linhas))}
+        />
+      )}
+    >
+      {erro && !bloco ? <Erro erro={erro} />
+        : carregando ? <Loading />
+          : !linhas.length ? <Vazio texto={todos ? 'Nenhum protocolo' : `Nenhum protocolo neste bloco (${nomeStatus})`} />
+            // sem `key` na ordem inicial vale a do servidor: em aberto primeiro. A altura
+            // máxima é para o celular, onde o bloco perde a altura fixa.
+            : <Tabela colunas={colunas} dados={linhas} ordemInicial={{ key: null }} alturaMax="62vh" />}
+    </Visual>
+  );
+}
+
 export default function Condominios() {
   const { filtros } = useFilters();
   const { data, error, isLoading } = useDados('/condominios', filtros);
+  const protocolos = useDados('/condominios/protocolos', {});
+  const blocos = protocolos.data?.blocos;
+  const [statusEscolhidos, setStatusEscolhidos] = useState([]);
+  const opcoesStatus = opcoesDeStatus(blocos ? [...blocos.viabilidade.linhas, ...blocos.ordens.linhas] : []);
+  // a lista se atualiza sozinha: se o último protocolo de um status escolhido mudou de
+  // status, o botão dele some e ele sai da seleção (sem nenhum, volta para "Todos")
+  const selecaoStatus = statusEscolhidos.filter((id) => opcoesStatus.some((o) => o.id === id));
+  const nomeStatus = nomeDaSelecao(selecaoStatus, opcoesStatus);
 
   const vazio = isLoading && !data;
   const k = data?.kpis;
@@ -348,6 +467,33 @@ export default function Condominios() {
             : serieCidades.length ? <ComboChart data={serieCidades} barKey="clientes" barName="CLIENTES" />
               : <Vazio texto="Nenhum cliente em condomínio para os filtros selecionados" />}
         </Visual>
+      </div>
+
+      {/* fora do relatório: protocolos de adequação, separados pela categoria 3 do Voalle */}
+      {blocos && (
+        <SeletorStatus opcoes={opcoesStatus} selecao={selecaoStatus} onChange={setStatusEscolhidos} />
+      )}
+      <div className="grid linha-dupla">
+        <BlocoProtocolos
+          titulo="VIABILIDADE DE INFRAESTRUTURA PARA ADEQUAÇÃO"
+          arquivo="condominios-viabilidade-adequacao"
+          colunas={colunasViabilidade}
+          bloco={blocos?.viabilidade}
+          selecao={selecaoStatus}
+          nomeStatus={nomeStatus}
+          erro={protocolos.error}
+          carregando={protocolos.isLoading}
+        />
+        <BlocoProtocolos
+          titulo="ORDENS DE ADEQUAÇÃO — VERTICAL E HORIZONTAL"
+          arquivo="condominios-ordens-adequacao"
+          colunas={colunasOrdens}
+          bloco={blocos?.ordens}
+          selecao={selecaoStatus}
+          nomeStatus={nomeStatus}
+          erro={protocolos.error}
+          carregando={protocolos.isLoading}
+        />
       </div>
     </main>
   );

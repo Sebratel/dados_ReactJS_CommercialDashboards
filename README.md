@@ -68,7 +68,7 @@ fonte `teams` que o modelo comercial já carrega (ver a seção *Leads e Negocia
 | `hot` | janela dos últimos 60 dias de vendas, ativações e primeiro pagamento | ~5 s | **2 min** | `REFRESH_HOT_MS` |
 | `full` | recarga completa desde `DATA_SINCE` | ~25 s | **30 min** | `REFRESH_FULL_MS` |
 | `dims` | equipes, RH, usuários | < 1 s | **15 min** | `REFRESH_DIMS_MS` |
-| `cond` | splitters de condomínio e ocupação das portas | ~15 s | **10 min** | `REFRESH_COND_MS` |
+| `cond` | splitters de condomínio, ocupação das portas e protocolos de adequação | ~15 s | **10 min** | `REFRESH_COND_MS` |
 | `crm` | leads e negociações | ~25 s | **10 min** | `REFRESH_CRM_MS` |
 
 A carga incremental é o que mantém **novas vendas, ativações e primeiro pagante** quase em
@@ -1601,6 +1601,20 @@ A tela mostra 300, 300 e 400 — sem o corte, chegava a 54 mil células no DOM e
 ordenação repintava todas. Cada visual diz no subtítulo quantas linhas está mostrando do
 total, e os dois CSVs do cabeçalho trazem o conjunto inteiro.
 
+**Os dois últimos blocos não vêm do relatório.** São os protocolos de *Infraestrutura >
+Adequação de condomínio* (categorias 1 e 2 do Voalle), separados pela **categoria 3**: à
+esquerda *Viabilidade de Infraestrutura para Adequação de Condomínio*; à direita *Ordem de
+Adequação de Condomínio Vertical* e *Horizontal*. A equipe não entra na regra, porque o mesmo
+protocolo passa por várias. Tipo e catálogo também não: cada categoria 3 tem os seus. Entram
+todos, sem recorte de data e sem amostra, com os em aberto (nem Encerrado nem Cancelado) no
+topo. Os filtros da tela não valem para eles: são da rede de splitters, e o protocolo não tem
+ligação com splitter no Voalle. O recorte deles é o seletor de **status** logo acima, que aceita
+mais de um status e vale para os dois blocos e para o CSV: sai no arquivo tudo o que tem os
+status escolhidos, e não só o que está visível. Os botões vêm dos status que existem nos dados;
+"Em aberto" marca de uma vez todos os abertos e "Todos" limpa a seleção. A consulta é
+`condominios_protocolos.sql` e as categorias ficam em `CATEGORIAS_PROTOCOLOS`, em
+`model/condominios.js`.
+
 
 ### Negociações: uma linha não é uma negociação
 
@@ -1689,6 +1703,7 @@ banner da tela diz o número: recorte invisível gera chamado.
 | `GET /api/canceladas` | vendas canceladas sem ativação |
 | `GET /api/condominios/filtros` | listas dos slicers da tela de condomínios |
 | `GET /api/condominios` | cartões, ocupação por splitter, detalhe, cidade, matriz |
+| `GET /api/condominios/protocolos` | protocolos de adequação (viabilidade e ordens), sem filtros |
 | `GET /api/leads/filtros` | listas dos slicers da tela de leads |
 | `GET /api/leads` | cartões, status, séries por mês, perfil, matriz vendedor |
 | `GET /api/negociacoes/filtros` | listas dos slicers da sub-página de negociações |

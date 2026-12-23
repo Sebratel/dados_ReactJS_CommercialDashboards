@@ -18,8 +18,8 @@ import { analisar } from '../model/preditivo.js';
 import { gerarInsights, gerarInsightsVisual, iaConfigurada } from '../ia/insights.js';
 import { VISUAIS, listarVisuais } from '../ia/visuais.js';
 import {
-  condominiosPronto, filtrosCondominios, getEstadoCondominios,
-  painelCondominios, parseFiltrosCondominios,
+  condominiosPronto, erroProtocolos, filtrosCondominios, getEstadoCondominios,
+  painelCondominios, parseFiltrosCondominios, protocolosCondominios, protocolosProntos,
 } from '../model/condominios.js';
 import {
   filtrosBase, filtrosClima, filtrosDiario, filtrosEquipes, filtrosGeral,
@@ -336,6 +336,23 @@ api.get('/condominios/filtros', auth('condominios'), exigirCondominios, (req, re
 
 api.get('/condominios', auth('condominios'), exigirCondominios, (req, res) => {
   res.json(withMeta(painelCondominios(parseFiltrosCondominios(req.query))));
+});
+
+/**
+ * Rota própria, e não mais um campo de `/condominios`: a lista não muda com os
+ * filtros da tela, e junto do painel ela viajaria de novo a cada clique num seletor.
+ */
+api.get('/condominios/protocolos', auth('condominios'), (req, res) => {
+  if (!protocolosProntos()) {
+    const erro = erroProtocolos();
+    return res.status(503).json({
+      error: erro
+        ? `A consulta de protocolos falhou na última carga: ${erro}`
+        : 'Carregando os protocolos do Voalle…',
+      carregando: !erro,
+    });
+  }
+  return res.json(withMeta(protocolosCondominios()));
 });
 
 // --------------------------------------------------------- LEADS E NEGOCIAÇÕES

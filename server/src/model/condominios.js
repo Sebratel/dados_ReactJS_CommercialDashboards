@@ -12,6 +12,7 @@
  *   portas   -> sql/splitters.sql          (SPLITTER_(GERAL) do Power Query)
  *   ocupacao -> sql/splitter_ocupacao.sql  (SPLITTER_(OCUPADA_/_DISPONIVEIS)
  *                                           + SPLITTER_(OCUPACAO))
+ *   protocolos -> sql/condominios_protocolos.sql  (não existe no Power BI)
  *
  * O que no Power BI eram colunas DAX vira código aqui:
  *   SPLITTER_CONDOMINIO -> nomeDoCondominio()
@@ -30,8 +31,19 @@ import { diffDays, monthKey, toIso, today } from './dates.js';
  */
 export const CLASSIFICACOES = ['CRÍTICO', 'ALERTA', 'OK', 'SEM CAPACIDADE'];
 
+/**
+ * Os dois blocos de protocolos da tela, pela categoria 3 do atendimento no Voalle
+ * (`solicitation_service_categories.id`):
+ *   1014 -> Viabilidade de Infraestrutura para Adequação de Condomínio
+ *   1010 -> Ordem de Adequação de Condomínio Vertical
+ *   1009 -> Ordem de Adequação de Condomínio Horizontal
+ */
+export const CATEGORIAS_PROTOCOLOS = { viabilidade: [1014], ordens: [1010, 1009] };
+
 const estado = {
-  raw: { portas: [], ocupacao: [] },
+  // `protocolos` nasce null, e não []: "ainda não carregou" não pode se ler como
+  // "não existe protocolo nenhum"
+  raw: { portas: [], ocupacao: [], protocolos: null },
   fontes: {},          // { nome: { updatedAt, rows, ms, error } }
   fatos: [],           // uma linha por porta de splitter de condomínio
   splitters: [],       // uma linha por splitter secundário de condomínio
@@ -142,6 +154,20 @@ const TRANSFORMA = {
     }
     return mapa;
   },
+
+  protocolos: (rows) => rows.map((r) => ({
+    categoriaId: Number(r.categoria_id),
+    categoria: norm(r.categoria),
+    // número, e não texto: há protocolo de 6 e de 7 dígitos, e como texto 999.999
+    // ordenaria depois de 1.958.823
+    protocolo: Number(r.protocolo),
+    assunto: assuntoDoProtocolo(r),
+    status: norm(r.status),
+    aberto: r.aberto === true,
+    responsavel: norm(r.responsavel),
+    abertura: toIso(r.abertura),
+    conclusao: toIso(r.conclusao),
+  })),
 };
 
 export function setFonteCondominios(nome, rows, meta = {}) {
@@ -194,6 +220,22 @@ export function nomeDoCondominio(titulo) {
   if (inicio < 0) return '';
   const fim = `${up} -`.indexOf(' -', inicio);
   return t.slice(inicio, fim).trim();
+}
+
+const semEspacoDuplo = (s) => norm(s).replace(/\s+/g, ' ');
+
+/**
+ * O título do atendimento sem o que o Voalle põe sozinho na frente:
+ *   "Protocolo 1934261 - <tipo> / <catálogo> - CONDOMINIO TOULOUSE"
+ *
+ * O número já é a primeira coluna, então sai sempre. O "<tipo> / <catálogo> - " só sai
+ * quando o protocolo tem cliente, porque aí o que sobra é o nome do condomínio. Sem
+ * cliente, sobraria o nome de quem ABRIU o protocolo, que se leria como o do prédio.
+ */
+export function assuntoDoProtocolo({ titulo, tipo, catalogo, cliente }) {
+  const assunto = semEspacoDuplo(titulo).replace(/^Protocolo \d+ ?- ?/i, '');
+  const padrao = `${semEspacoDuplo(tipo)} / ${semEspacoDuplo(catalogo)} - `;
+  return norm(cliente) && assunto.startsWith(padrao) ? assunto.slice(padrao.length) : assunto;
 }
 
 /**
@@ -397,6 +439,37 @@ export function filtrosCondominios() {
     if (!max || s.criado > max) max = s.criado;
   }
   return { ...estado.dims, periodo: { min, max, hoje: today() } };
+}
+
+// ------------------------------------------------------------ PROTOCOLOS
+
+export const protocolosProntos = () => estado.raw.protocolos !== null;
+export const erroProtocolos = () => estado.fontes.protocolos?.error || null;
+
+/**
+ * Os protocolos de cada bloco: em aberto primeiro, e dentro de cada grupo o mais
+ * recente antes.
+ *
+ * Não recebe filtro de propósito. Os seletores desta tela são da rede de splitters
+ * (concentrador, ponto de acesso, faixa…) e o protocolo não tem ligação com splitter
+ * nenhum no Voalle: cruzar pelo nome do prédio, que nos dois lados é texto livre,
+ * esconderia protocolo sem avisar.
+ */
+export function protocolosCondominios() {
+  const blocos = {};
+  for (const [bloco, categorias] of Object.entries(CATEGORIAS_PROTOCOLOS)) {
+    const linhas = (estado.raw.protocolos || [])
+      .filter((p) => categorias.includes(p.categoriaId))
+      .sort((a, b) => Number(b.aberto) - Number(a.aberto)
+        || (b.abertura || '').localeCompare(a.abertura || '')
+        || b.protocolo - a.protocolo);
+    blocos[bloco] = {
+      total: linhas.length,
+      abertos: linhas.filter((p) => p.aberto).length,
+      linhas,
+    };
+  }
+  return { blocos };
 }
 
 // ---------------------------------------------------------------- PAINEL
