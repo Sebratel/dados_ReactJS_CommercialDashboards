@@ -250,7 +250,7 @@ export const VISUAIS = {
   'ativacoes:serie': {
     tela: 'ativacoes',
     titulo: 'Total de ativações por período',
-    oQueE: 'Instalações concluídas por período, com as colunas separadas por tecnologia. O relatório antigo em Power BI não contabiliza a telefonia, então só a parte de fibra e rádio é comparável com ele.',
+    oQueE: 'Instalações concluídas por período, com as colunas separadas por tecnologia. As ativações corporativas (Canal "Corporativo") estão somadas na coluna de fibra, uma por protocolo. O relatório antigo em Power BI não contabiliza nem a telefonia nem as corporativas.',
     recorte: (p) => ({ kpis: p.kpis, granularidade: p.granularidade, serie: serieEnxuta(p.serie) }),
   },
   'ativacoes:porCanal': {
@@ -723,7 +723,7 @@ export const VISUAIS = {
     tela: 'relatorios',
     modelo: 'relResumo',
     titulo: 'Contratos criados por período',
-    oQueE: 'Série de contratos criados no período, agrupada por mês ou por dia. É a mesma medida das duas quebras ao lado, e por isso os totais fecham entre si.',
+    oQueE: 'Série de contratos criados no período, agrupada por mês ou por dia. É a mesma medida das duas quebras ao lado, e por isso os totais fecham entre si. Inclui os contratos corporativos, que as outras abas não contam como venda.',
     recorte: (p) => ({
       cartoes: p.cartoes,
       granularidade: p.granularidade,

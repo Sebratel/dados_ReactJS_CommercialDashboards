@@ -28,6 +28,7 @@ export default function Capa() {
     ['Vendas (contratos)', meta?.sources?.base, meta?.refresh?.hot],
     ['Ativações fibra/rádio', meta?.sources?.aloc, meta?.refresh?.hot],
     ['Ativações telefonia', meta?.sources?.phone, meta?.refresh?.hot],
+    ['Protocolos corporativos', meta?.sources?.corporativo, meta?.refresh?.hot],
     ['Primeiro pagamento', meta?.sources?.pagto, meta?.refresh?.hot],
     ['Equipes comerciais', meta?.sources?.teams, meta?.refresh?.dims],
     ['RH (Senior)', meta?.sources?.senior, meta?.refresh?.dims],

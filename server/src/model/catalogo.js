@@ -41,6 +41,15 @@ export const CATALOGO = [
     params: () => [config.phoneSince],
   },
   {
+    id: 'protocolos_corporativos',
+    titulo: 'Protocolos corporativos (B2B)',
+    descricao: 'Uma linha por protocolo dos tipos 1297, 1331, 1332, 1333, 1335 e 1336, no Canal "Corporativo". A ativação é a do primeiro relato com "Foi feita a instalação? Sim"; sem ele, a primeira saída de equipamento. A data de criação do contrato alimenta só o Resumo de vendas.',
+    banco: 'voalle',
+    fonte: 'corporativo',
+    origemPbi: 'não existe no Power BI',
+    params: () => [config.since],
+  },
+  {
     id: 'pagto',
     titulo: 'Primeiro pagamento',
     descricao: 'Primeiro pagamento de cada cliente por contrato (DISTINCT ON no lugar do ROW_NUMBER do Power Query).',

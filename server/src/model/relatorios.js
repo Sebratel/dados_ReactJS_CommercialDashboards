@@ -65,6 +65,7 @@ let estado = {
   buildMs: null,
   fontes: {},
   fatos: [],
+  vendasCorporativas: [], // só o Resumo de vendas soma; ver `painelResumo`
   cesta: [],
   pesquisa: [],
   fila: [],
@@ -368,6 +369,7 @@ export function construirRelatorios() {
     buildMs: Date.now() - t0,
     fontes: estado.fontes,
     fatos,
+    vendasCorporativas: comercial.vendasCorporativas || [],
     cesta,
     pesquisa,
     fila,
@@ -739,9 +741,16 @@ export function painelGeral(flt) {
 }
 
 // ---------------------------------------------------- aba RESUMO - VENDAS
-/** Três colunas do relatório: total no tempo, por tecnologia e por cidade. */
+/**
+ * Três colunas do relatório: total no tempo, por tecnologia e por cidade.
+ *
+ * É a única aba que soma os contratos CORPORATIVOS (pedido de 30/12/2026), um por
+ * contrato, na data de criação. As outras medem contra meta ou contra ativação do B2C,
+ * então aqui o total é MAIOR que o da aba Geral no mesmo período.
+ */
 export function painelResumo(flt) {
-  const fatos = fatosFiltrados(flt);
+  const fatos = fatosFiltrados(flt)
+    .concat(estado.vendasCorporativas.filter((f) => fatoCombina(f, flt)));
   const g = flt.granularidade;
   return {
     cartoes: {
@@ -1293,11 +1302,27 @@ export const filtrosGeral = (escopo = null) => ({
   ...dimsDoEscopo(escopo),
 });
 
-export const filtrosResumo = (escopo = null) => ({
-  cidades: estado.dims.cidades, status: estado.dims.statusContrato,
-  tecnologias: estado.dims.tecnologias, tipos: estado.dims.tiposSolicitacao,
-  ...dimsDoEscopo(escopo),
-});
+/**
+ * Só aqui os seletores ganham os valores dos corporativos ("Corporativo" em Situação e
+ * os tipos TEC-CORP): nas outras abas eles devolveriam tela vazia.
+ */
+export const filtrosResumo = (escopo = null) => {
+  const { equipes, vendedores, situacoes } = dimsDoEscopo(escopo);
+  const corporativas = estado.vendasCorporativas
+    .filter((f) => !escopo?.length || escopo.includes(f.equipe));
+  const comCorporativo = (opcoes, campo) => [
+    ...new Set([...opcoes, ...corporativas.map((f) => f[campo])].filter(Boolean)),
+  ].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  return {
+    cidades: comCorporativo(estado.dims.cidades, 'cidade'),
+    status: comCorporativo(estado.dims.statusContrato, 'statusContrato'),
+    tecnologias: estado.dims.tecnologias,
+    tipos: comCorporativo(estado.dims.tiposSolicitacao, 'tipoSolicitacao'),
+    equipes,
+    vendedores: comCorporativo(vendedores, 'vendedor'),
+    situacoes: comCorporativo(situacoes, 'situacao'),
+  };
+};
 
 export const filtrosEquipes = (escopo = null) => ({
   tecnologias: estado.dims.tecnologias,

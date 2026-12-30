@@ -5,6 +5,7 @@
  *   base    -> tabela "general" (Voalle)              — contratos/vendas
  *   aloc    -> "ALOCAÇÃO/ATIVAÇÃO" (Voalle)           — ativação fibra/rádio
  *   phone   -> "phone activation" (Voalle)            — ativação telefonia
+ *   corporativo -> protocolos B2B (Voalle), sem par no Power BI — um por PROTOCOLO
  *   pagto   -> "PAGAMENTO" (Voalle)                   — primeiro pagamento
  *   sellers -> "new_sellers" (Voalle users)           — admissão do vendedor
  *   teams   -> Comercial_Teams (MariaDB)              — equipe/situação
@@ -13,15 +14,20 @@
  * A tabela de fatos resultante equivale a "general"; CADASTRO, ATIVOS e
  * PRIMEIRO PAGAMENTO são projeções dela (cada uma com sua própria data),
  * exatamente como no modelo original.
+ *
+ * Os corporativos ficam FORA dela, em `state.corporativos` (ativações) e
+ * `state.vendasCorporativas` (contratos): só entra quem pede. Ver `build`.
  */
 import { addDays, startOfNextMonth, toIso } from './dates.js';
 
 const state = {
   raw: {
-    base: [], aloc: [], phone: [], pagto: [], sellers: [], teams: [], senior: [],
+    base: [], aloc: [], phone: [], pagto: [], sellers: [], teams: [], senior: [], corporativo: [],
   },
   sources: {}, // { nome: { updatedAt, ms, rows, error } }
   facts: [],
+  corporativos: [], // ativações B2B, uma por protocolo — só `rows('ativos')` lê
+  vendasCorporativas: [], // contratos B2B, um por contrato — só o Resumo de vendas lê
   sellersByName: new Map(),
   teamsByName: new Map(),
   dims: {
@@ -30,6 +36,16 @@ const state = {
   version: 0,
   builtAt: null,
 };
+
+/**
+ * O valor do seletor "Canal" (`situacao`) nas linhas corporativas.
+ *
+ * Nas demais linhas o Canal descreve o VENDEDOR (Interno/Externo, da
+ * Comercial_Teams). Nestas ele vem do TIPO DO PROTOCOLO e vence o do vendedor: há
+ * protocolo corporativo fechado por gente de fora do time corporativo, e pelo vendedor
+ * ele cairia em Interno.
+ */
+export const CANAL_CORPORATIVO = 'Corporativo';
 
 export function getState() {
   return state;
@@ -101,7 +117,9 @@ const norm = (s) => (s == null ? '' : String(s).trim());
 /** Reconstrói a tabela de fatos a partir das fontes carregadas. */
 export function build() {
   const started = Date.now();
-  const { base, aloc, phone, pagto, sellers, teams, senior } = state.raw;
+  const {
+    base, aloc, phone, pagto, sellers, teams, senior, corporativo,
+  } = state.raw;
 
   // ---- teams (MariaDB) --------------------------------------------------
   const teamsByName = new Map();
@@ -426,20 +444,112 @@ export function build() {
     });
   }
 
+  /**
+   * ---- corporativos (B2B) ------------------------------------------------
+   *
+   * Duas listas próprias, e não mais linhas em `facts`. Em `facts`, toda conta de
+   * venda, meta, primeiro pagamento e rampagem precisaria lembrar de excluí-las, e a
+   * primeira que esquecesse inflaria um número sem ninguém notar. Fora, só entra quem
+   * pede:
+   *
+   * - `corporativos`: as ATIVAÇÕES, uma por protocolo. Há contrato com dez protocolos,
+   *   e são dez ativações. Lida por `rows('ativos')`;
+   * - `vendasCorporativas`: os CONTRATOS, um por contrato, ativado ou não. Lida pelo
+   *   Resumo de vendas dos Relatórios Comercial.
+   *
+   * Cada lista só tem a SUA data (a outra é nula), para uma não entrar na conta da outra.
+   */
+  const camposCorporativos = (r) => {
+    const vendedor = norm(r.vendedor);
+    const team = teamsByName.get(vendedor);
+    return {
+      origem: 'voalle',
+      corporativo: true,
+      contrato: norm(r.contrato),
+      cliente: norm(r.cliente),
+      protocolo: r.protocolo ?? null,
+      cidade: norm(r.cidade),
+      bairro: norm(r.bairro),
+      dtCancelado: toIso(r.data_cancelado),
+      vendedor,
+      regiao: norm(r.regiao_vendedor),
+      statusContrato: norm(r.status_contrato),
+      statusCancelamento: norm(r.status_cancelamento),
+      canal: norm(r.canal),
+      // Os pontos de acesso cadastrados nesses contratos são todos de fibra (OLT, BNG, RTR).
+      tecnologia: 'FIBRA',
+      tipoSolicitacao: norm(r.tipo_solicitacao),
+      temTipoPadrao: false,
+      valor: Number(r.valor) || 0,
+      dtVenda: null,
+      horaVenda: null,
+      dtCadastroCliente: toIso(r.cadastro_cliente),
+      dtAtivFibra: null,
+      dtAtivTel: null,
+      dtAtiv: null,
+      dtPagto: null,
+      plano: '',
+      dtVencimento: null,
+      equipe: team?.equipe || '',
+      situacao: CANAL_CORPORATIVO,
+      vendedorAtivo: team?.ativo ?? null,
+      admissaoReal: null,
+      fimRampagem: null,
+      venda90: 0,
+      ativo90: 0,
+    };
+  };
+
+  const corporativos = [];
+  // O valor é do CONTRATO: fica no primeiro protocolo ativado e os outros vão com zero.
+  // Repetido em todos, um contrato com dez protocolos somaria dez mensalidades.
+  const contratosComValor = new Set();
+  const emOrdem = [...corporativo].sort((a, b) => (
+    String(toIso(a.data_ativacao)).localeCompare(String(toIso(b.data_ativacao)))
+    || Number(a.protocolo) - Number(b.protocolo)));
+  for (const r of emOrdem) {
+    const dtAtiv = toIso(r.data_ativacao);
+    if (!dtAtiv) continue;
+    const linha = camposCorporativos(r);
+    const repetido = contratosComValor.has(linha.contrato);
+    if (linha.contrato) contratosComValor.add(linha.contrato);
+    corporativos.push({
+      ...linha, dtAtiv, dtAtivFibra: dtAtiv, valor: repetido ? 0 : linha.valor,
+    });
+  }
+
+  // Contrato que também tem um dos tipos antigos já é uma venda em `facts`: aqui ele
+  // contaria duas vezes. Dos que sobram, vale o protocolo mais antigo, como em `base.sql`.
+  const contratosCorporativos = new Set(corporativo.map((r) => norm(r.contrato)));
+  const jaVendidos = new Set(['']);
+  for (const f of facts) if (contratosCorporativos.has(f.contrato)) jaVendidos.add(f.contrato);
+
+  const vendasCorporativas = [];
+  for (const r of [...corporativo].sort((a, b) => Number(a.protocolo) - Number(b.protocolo))) {
+    const dtVenda = toIso(r.data_criacao_contrato);
+    const contrato = norm(r.contrato);
+    if (!dtVenda || jaVendidos.has(contrato)) continue;
+    jaVendidos.add(contrato);
+    vendasCorporativas.push({ ...camposCorporativos(r), dtVenda });
+  }
+
   // ---- dimensões para os slicers ---------------------------------------
   const uniq = (arr) => [...new Set(arr.filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
 
   state.facts = facts;
+  state.corporativos = corporativos;
+  state.vendasCorporativas = vendasCorporativas;
   state.teamsByName = teamsByName;
   state.sellersByName = sellersByName;
   state.juncaoSellers = juncao;
   state.dims = {
     vendedores: uniq([...teamsByName.keys()]),
     equipes: uniq([...teamsByName.values()].map((t) => t.equipe)),
-    situacoes: uniq([...teamsByName.values()].map((t) => t.situacao)),
+    // "Corporativo" só aparece no seletor quando há o que mostrar com ele
+    situacoes: uniq([...teamsByName.values(), ...corporativos].map((t) => t.situacao)),
     tecnologias: ['FIBRA', 'RÁDIO', 'TELEFONIA'],
-    canais: uniq(facts.map((f) => f.canal)),
-    cidades: uniq(facts.map((f) => f.cidade)),
+    canais: uniq([...facts, ...corporativos].map((f) => f.canal)),
+    cidades: uniq([...facts, ...corporativos].map((f) => f.cidade)),
   };
   state.version += 1;
   state.builtAt = new Date().toISOString();

@@ -74,7 +74,7 @@ export function PaginaResumoVendas({ filtros }) {
           value={vazio ? '—' : int(c.contratos)}
           label="CONTRATOS"
           desc="criados no período"
-          title="Contagem de contratos criados — a medida CountNonNull(general[CONTRATO]) da origem."
+          title="Contagem de contratos criados, ativados ou não. Inclui os corporativos, um por contrato, que as outras abas não contam como venda."
         />
         <Kpi
           value={vazio ? '—' : int(c.clientes)}

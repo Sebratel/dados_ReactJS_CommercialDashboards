@@ -249,13 +249,17 @@ api.get('/filters', auth(), (req, res) => {
   let dims = s.dims;
   if (permitidas) {
     const uniq = (arr) => [...new Set(arr.filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
-    const doEscopo = s.facts.filter(dentro);
+    const corporativos = s.corporativos.filter(dentro);
+    const doEscopo = [...s.facts.filter(dentro), ...corporativos];
     const equipes = new Set(permitidas);
     dims = {
       ...s.dims,
       equipes: uniq([...s.dims.equipes].filter((e) => equipes.has(e))),
       vendedores: uniq([...s.teamsByName].filter(([, t]) => equipes.has(t.equipe)).map(([nome]) => nome)),
-      situacoes: uniq([...s.teamsByName.values()].filter((t) => equipes.has(t.equipe)).map((t) => t.situacao)),
+      situacoes: uniq([
+        ...[...s.teamsByName.values()].filter((t) => equipes.has(t.equipe)),
+        ...corporativos,
+      ].map((t) => t.situacao)),
       canais: uniq(doEscopo.map((f) => f.canal)),
       cidades: uniq(doEscopo.map((f) => f.cidade)),
     };

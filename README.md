@@ -31,6 +31,7 @@ dashboard/
 | `ALOCAÇÃO/ATIVAÇÃO` | `src/sql/aloc.sql` | Voalle |
 | `phone activation` | `src/sql/phone.sql` | Voalle |
 | `PAGAMENTO` | `src/sql/pagto.sql` | Voalle |
+| — (protocolos corporativos) | `src/sql/protocolos_corporativos.sql` | Voalle |
 | `new_sellers` (users) | `src/sql/sellers.sql` | Voalle |
 | `teams` (Comercial_Teams) | `src/sql/maria.js` | MariaDB |
 | `senior_admitted` | `src/sql/maria.js` | MariaDB |
@@ -65,7 +66,7 @@ fonte `teams` que o modelo comercial já carrega (ver a seção *Leads e Negocia
 
 | Grupo | O que lê | Custo | Padrão | Variável |
 |---|---|---|---|---|
-| `hot` | janela dos últimos 60 dias de vendas, ativações e primeiro pagamento | ~5 s | **2 min** | `REFRESH_HOT_MS` |
+| `hot` | janela dos últimos 60 dias de vendas, ativações e primeiro pagamento; ativações de telefonia; protocolos corporativos | ~5 s | **2 min** | `REFRESH_HOT_MS` |
 | `full` | recarga completa desde `DATA_SINCE` | ~25 s | **30 min** | `REFRESH_FULL_MS` |
 | `dims` | equipes, RH, usuários | < 1 s | **15 min** | `REFRESH_DIMS_MS` |
 | `cond` | splitters de condomínio, ocupação das portas e protocolos de adequação | ~15 s | **10 min** | `REFRESH_COND_MS` |
@@ -1065,6 +1066,56 @@ dois entram nas consultas pelo **id**, e as telas passam a contá-los sem mudan�
 Fora do escopo, de propósito: a fila de instalação (`backlog.sql`) continua com os tipos 12 e 249.
 O modelo vive em memória, então a recarga completa (na subida do container ou no ciclo `full`)
 recalcula todas as telas; a carga incremental só reprocessa os últimos dias.
+
+### Corporativo (B2B): ativação por protocolo, venda só no Resumo de vendas
+
+Seis tipos de protocolo, com regra de ativação própria (`src/sql/protocolos_corporativos.sql`).
+É a mesma do relatório diário de Ativações e Cancelamentos (n8n), e os números dos dois
+precisam bater.
+
+| id | Título |
+|---|---|
+| 1297 | `TEC-CORP-ATIVACAO` |
+| 1331 | `TEC-CORP-ATIVACAO-LINK IP FULL` |
+| 1332 | `TEC-CORP-ATIVACAO-LINK PME` |
+| 1333 | `TEC-CORP-ATIVACAO-LINK L2L` |
+| 1335 | `TEC-CORP-ATIVACAO-DUPLA ABORDAGEM` |
+| 1336 | `TEC-CORP-ATIVACAO-FIBRA APAGADA` |
+
+**Quando conta como ativado**, nesta ordem:
+
+1. o primeiro relato do técnico com "Foi feita a instalação? **Sim**";
+2. sem nenhum "Sim", a primeira saída de equipamento do protocolo;
+3. nenhum dos dois: não conta.
+
+| | B2C (`aloc.sql`) | Corporativo |
+|---|---|---|
+| Conta | uma por contrato | uma por **protocolo** |
+| Data | saída do equipamento | relato do técnico; sem ele, saída do equipamento |
+| Canal | o do vendedor (Interno/Externo) | sempre `Corporativo`, pelo tipo do protocolo |
+| Recorte da Janela de dados | criação do contrato | data da ativação |
+
+**Como ativação:** em tudo que conta ativação — Diretoria, Ativações, Ativações - Histórico,
+a linha de ativações de Vendas e as exportações `Ativações` e `Resumo por
+vendedor`. Entram como FIBRA: todo ponto de acesso cadastrado nesses contratos é de fibra.
+
+**Como venda:** só em Relatórios Comercial → **Resumo de vendas**, uma por **contrato**, na data
+de criação e mesmo sem ativação, como todo contrato daquela aba. O contrato que também tem um dos
+tipos antigos já é uma venda e não entra de novo; ele continua na Situação do vendedor. Por isso o
+total do Resumo fica maior que o da aba Vendas e o da aba Geral no mesmo período. Medido em
+30/12/2026: 65 contratos corporativos, dos quais 48 novos no Resumo, 12 que já contavam e 5
+criados antes da janela de 2024.
+
+**Onde não contam, de propósito:** aba Vendas e o histórico dela, primeiro pagamento, Rampagem,
+Premiações, Análise Preditiva e as sub-abas de Relatórios que medem ativação ou meta (Quadro de
+equipes e Relatório Diário). A meta de ativações é só do B2C; o B2B tem meta de faturamento.
+`Clientes base` e a cesta de produtos não olham o tipo do protocolo, então os contratos
+corporativos já apareciam nelas.
+
+Eles vivem fora da tabela de fatos: `state.corporativos` (ativações, lida por `rows('ativos')`) e
+`state.vendasCorporativas` (contratos, lida por `painelResumo`). Nas ativações, o valor do contrato
+fica no primeiro protocolo e os outros vão com zero, senão um contrato com dez protocolos somaria
+dez mensalidades.
 
 ### Ativações: a telefonia que o relatório antigo não conta
 

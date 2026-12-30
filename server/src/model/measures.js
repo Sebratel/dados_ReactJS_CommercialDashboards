@@ -191,7 +191,13 @@ export function rowsExceto(dataset, flt, campos, jaFiltrada) {
   return rows(dataset, semCampos(flt, ...lista));
 }
 
-/** Linhas de um dataset (vendas/ativos/pagantes) já filtradas. */
+/**
+ * Linhas de um dataset (vendas/ativos/pagantes) já filtradas.
+ *
+ * `ativos` é o único que soma os corporativos (B2B); nas telas deste modelo eles não são
+ * venda. Quem mede ativação contra META precisa tirá-los, como `premiacoes` faz — a meta
+ * é só do B2C.
+ */
 export function rows(dataset, flt) {
   const field = DATE_FIELD[dataset];
   const { de, ate, zoom } = flt;
@@ -199,7 +205,9 @@ export function rows(dataset, flt) {
   const zDe = zoom ? zoom.de : null;
   const zAte = zoom ? zoom.ate : null;
   const out = [];
-  for (const f of getState().facts) {
+  const { facts, corporativos } = getState();
+  const linhas = dataset === 'ativos' && corporativos.length ? facts.concat(corporativos) : facts;
+  for (const f of linhas) {
     const d = f[field];
     if (!d) continue;
     if (de && d < de) continue;
@@ -524,7 +532,9 @@ export function premiacoes(flt) {
   const tecUnica = flt.tecnologia && flt.tecnologia.length === 1 ? flt.tecnologia[0] : null;
 
   const pagantes = rows('pagantes', flt);
-  const ativos = rows('ativos', flt);
+  // As faixas são meta de ativação, e a meta é só do B2C. É dinheiro a pagar: a
+  // ativação corporativa não pode empurrar ninguém de faixa.
+  const ativos = rows('ativos', flt).filter((f) => !f.corporativo);
 
   const porVend = (list) => {
     const m = new Map();
