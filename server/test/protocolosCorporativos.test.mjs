@@ -233,6 +233,22 @@ test('o valor do contrato não se repete a cada protocolo', () => {
   assert.deepEqual(valores, { 9001: 610, 9002: 0 }, 'fica no primeiro protocolo ativado');
 });
 
+test('contrato já ativado por um tipo antigo não soma o valor de novo', () => {
+  const mesmoContrato = { contrato: '4001', cliente: 'MARIA DE SOUZA', valor: 100 };
+  montar([corp(mesmoContrato)]);
+  const ativos = rows('ativos', outubro());
+  assert.equal(ativos.length, 2, 'a quantidade segue uma por protocolo');
+  assert.equal(ativos.reduce((a, f) => a + f.valor, 0), 100, 'a mensalidade conta uma vez');
+  const { kpis } = painelAtivacoes(outubro(), 'mes');
+  assert.equal(kpis.totalAtivos, 2);
+
+  // sem a ativação antiga não há repetição: o valor fica na corporativa
+  montar([corp(mesmoContrato)]);
+  setSource('aloc', []);
+  build();
+  assert.deepEqual(rows('ativos', outubro()).map((f) => [f.corporativo, f.valor]), [[true, 100]]);
+});
+
 test('o CSV de ativações traz o protocolo e o tipo, para conferir com o n8n', async () => {
   montar([corp(), corp({ protocolo: '9002', tipo_solicitacao: 'TEC-CORP-ATIVACAO-LINK PME' })]);
   const saida = await gerarCSV('ativacoes', outubro({ situacao: 'Corporativo' }));

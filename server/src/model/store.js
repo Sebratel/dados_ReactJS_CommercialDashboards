@@ -502,8 +502,13 @@ export function build() {
 
   const corporativos = [];
   // O valor é do CONTRATO: fica no primeiro protocolo ativado e os outros vão com zero.
-  // Repetido em todos, um contrato com dez protocolos somaria dez mensalidades.
+  // Repetido em todos, um contrato com dez protocolos somaria dez mensalidades. Quem já
+  // foi ativado por um dos tipos antigos leva o valor na linha de `facts`, e aqui vai zero.
+  const contratosCorporativos = new Set(corporativo.map((r) => norm(r.contrato)));
   const contratosComValor = new Set();
+  for (const f of facts) {
+    if (f.dtAtiv && contratosCorporativos.has(f.contrato)) contratosComValor.add(f.contrato);
+  }
   const emOrdem = [...corporativo].sort((a, b) => (
     String(toIso(a.data_ativacao)).localeCompare(String(toIso(b.data_ativacao)))
     || Number(a.protocolo) - Number(b.protocolo)));
@@ -520,7 +525,6 @@ export function build() {
 
   // Contrato que também tem um dos tipos antigos já é uma venda em `facts`: aqui ele
   // contaria duas vezes. Dos que sobram, vale o protocolo mais antigo, como em `base.sql`.
-  const contratosCorporativos = new Set(corporativo.map((r) => norm(r.contrato)));
   const jaVendidos = new Set(['']);
   for (const f of facts) if (contratosCorporativos.has(f.contrato)) jaVendidos.add(f.contrato);
 

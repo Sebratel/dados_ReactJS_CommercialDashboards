@@ -1115,7 +1115,8 @@ corporativos já apareciam nelas.
 Eles vivem fora da tabela de fatos: `state.corporativos` (ativações, lida por `rows('ativos')`) e
 `state.vendasCorporativas` (contratos, lida por `painelResumo`). Nas ativações, o valor do contrato
 fica no primeiro protocolo e os outros vão com zero, senão um contrato com dez protocolos somaria
-dez mensalidades.
+dez mensalidades. Se o contrato já foi ativado por um dos tipos antigos, o valor fica nessa ativação e
+todas as corporativas dele vão com zero: a quantidade conta as duas, a mensalidade conta uma vez.
 
 ### Ativações: a telefonia que o relatório antigo não conta
 
