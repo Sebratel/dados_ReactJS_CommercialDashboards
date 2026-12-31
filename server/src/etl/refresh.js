@@ -54,6 +54,8 @@ const SOURCES = {
   alocInc: { grupo: 'hot', alvo: 'aloc', incremental: true, run: () => queryFile('aloc', [corte()]) },
   pagtoInc: { grupo: 'hot', alvo: 'pagto', incremental: true, run: () => queryFile('pagto', [corte()]) },
   phone: { grupo: 'hot', alvo: 'phone', run: () => queryFile('phone', [config.phoneSince]) },
+  // Protocolos corporativos: poucas dezenas, então vai completa a cada volta.
+  corporativo: { grupo: 'hot', alvo: 'corporativo', run: () => queryFile('protocolos_corporativos', [config.since]) },
 
   // --- cadastros ---
   sellers: { grupo: 'dims', alvo: 'sellers', run: () => queryFile('sellers', []) },
@@ -312,6 +314,7 @@ export async function refreshAll() {
   await Promise.all([
     grupoAtivo('full') ? refreshGroup('full') : null,
     grupoAtivo('hot') ? refreshSource('phone') : null,
+    grupoAtivo('hot') ? refreshSource('corporativo') : null,
     grupoAtivo('cond') ? refreshGroup('cond') : null,
     grupoAtivo('crm') ? refreshGroup('crm') : null,
     grupoAtivo('rel') ? refreshGroup('rel') : null,

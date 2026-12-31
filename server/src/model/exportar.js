@@ -99,10 +99,16 @@ export const CONJUNTOS = {
   },
   ativacoes: {
     titulo: 'Ativações',
-    descricao: 'Contratos com instalação concluída no período (fibra e rádio pela saída do equipamento, telefonia pelo relatório técnico).',
+    descricao: 'Instalações concluídas no período: fibra e rádio pela saída do equipamento, telefonia pelo relatório técnico. As corporativas vêm uma por protocolo, pelo relato do técnico ou, sem ele, pela saída do equipamento.',
     tela: 'ativacoes',
     arquivo: 'ativacoes',
-    colunas: () => contrato(),
+    // As duas últimas vão no fim para não deslocar as colunas de quem já usa o arquivo.
+    // Sem o protocolo, dois do mesmo contrato corporativo pareceriam linha repetida.
+    colunas: () => [
+      ...contrato(),
+      { titulo: 'PROTOCOLO', valor: (f) => f.protocolo ?? '' },
+      { titulo: 'TIPO SOLICITAÇÃO', valor: (f) => f.tipoSolicitacao || '' },
+    ],
     linhas: (flt) => rows('ativos', flt).sort((a, b) => (b.dtAtiv || '').localeCompare(a.dtAtiv || '')),
   },
   'primeiro-pagamento': {
